@@ -23,56 +23,47 @@ fn has_limitation(analysis: &serde_json::Value, code: &str) -> bool {
         .any(|limitation| limitation["code"] == code)
 }
 
-#[test]
-fn eicar_rule_compiles_matches_and_maps_metadata() {
-    let temp = tempfile::tempdir().unwrap();
-    // Assembled at runtime; never stored in the repository.
-    let eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
-    let synthetic = "nethr-synthetic-marker";
-    let eicar_path = temp.path().join("eicar.com");
-    let eicar_usable =
-        std::fs::write(&eicar_path, eicar).is_ok() && std::fs::read(&eicar_path).is_ok();
-    let (sample, expected_key, expected_rule, expected_tag, expected_value) = if eicar_usable {
-        (eicar_path, "yara:eicar_test", "eicar_test", "eicar", eicar)
-    } else {
-        // Some hosts (for example Windows Defender real-time protection) block
-        // opening files that contain the EICAR string. The EICAR rule is still
-        // compiled; matching is exercised through a benign synthetic rule.
-        (
-            write_text(temp.path(), "synthetic.txt", synthetic),
-            "yara:eicar_fallback",
-            "eicar_fallback",
-            "synthetic",
-            synthetic,
-        )
-    };
+/// EICAR test string, split so this source file never contains it verbatim
+/// (antivirus software on a clone must not quarantine the test file).
+const EICAR: &str = concat!(
+    "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR",
+    "-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+);
+
+/// Set to `1` to make a host that blocks the EICAR file fail the EICAR test
+/// instead of skipping it (CI on Linux sets it).
+const REQUIRE_EICAR_ENV: &str = "NETHR_REQUIRE_EICAR";
+
+/// Writes a single critical rule matching `needle`, scans `sample`, and checks
+/// the YARA finding mapping end to end.
+fn assert_critical_yara_match(
+    temp: &std::path::Path,
+    sample: &std::path::Path,
+    rule: &str,
+    tag: &str,
+    string_id: &str,
+    needle: &str,
+) {
+    let escaped = needle.replace('\\', "\\\\").replace('"', "\\\"");
     write_rule(
-        temp.path(),
-        "eicar.yar",
-        r#"rule eicar_test : eicar {
+        temp,
+        "critical.yar",
+        &format!(
+            r#"rule {rule} : {tag} {{
             meta:
-                description = "EICAR test rule"
+                description = "Critical test rule"
                 nethr_severity = "critical"
                 nethr_confidence = "high"
             strings:
-                $eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+                ${string_id} = "{escaped}"
             condition:
-                $eicar
-        }
-        rule eicar_fallback : synthetic {
-            meta:
-                description = "EICAR test rule"
-                nethr_severity = "critical"
-                nethr_confidence = "high"
-            strings:
-                $marker = "nethr-synthetic-marker"
-            condition:
-                $marker
-        }"#,
+                ${string_id}
+        }}"#
+        ),
     );
     let out = nethr(
-        temp.path(),
-        &["--format", "json", "scan", "--no-store", &path_str(&sample)],
+        temp,
+        &["--format", "json", "scan", "--no-store", &path_str(sample)],
     );
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr(&out));
     let json = parse_stdout(&out);
@@ -80,43 +71,98 @@ fn eicar_rule_compiles_matches_and_maps_metadata() {
     assert_eq!(analysis["verdict"]["value"], "malicious");
     assert_eq!(analysis["coverage"]["complete"], true);
     let finding = &analysis["findings"][0];
-    assert_eq!(finding["finding_key"], expected_key);
+    assert_eq!(finding["finding_key"], format!("yara:{rule}"));
     assert_eq!(finding["category"], "signature");
     assert_eq!(finding["severity"], "critical");
     assert_eq!(finding["confidence"], "high");
-    assert_eq!(
-        finding["title"],
-        format!("YARA rule matched: {expected_rule}")
-    );
-    assert_eq!(finding["description"], "EICAR test rule");
+    assert_eq!(finding["title"], format!("YARA rule matched: {rule}"));
+    assert_eq!(finding["description"], "Critical test rule");
     assert_eq!(finding["source"]["type"], "yara");
     assert_eq!(finding["source"]["name"], "yara-x");
     assert_eq!(finding["source"]["version"], "1.25.0");
-    assert_eq!(finding["source"]["rule"], expected_rule);
+    assert_eq!(finding["source"]["rule"], rule);
     assert_eq!(finding["source"]["rule_namespace"], "default");
-    assert_eq!(finding["tags"][0], expected_tag);
+    assert_eq!(finding["tags"][0], tag);
     assert_eq!(finding["evidence"][0]["kind"], "match");
     assert_eq!(
         finding["evidence"][0]["label"],
-        if eicar_usable {
-            "matched string $eicar"
-        } else {
-            "matched string $marker"
-        }
+        format!("matched string ${string_id}")
     );
-    assert_eq!(finding["evidence"][0]["value"], expected_value);
+    assert_eq!(finding["evidence"][0]["value"], needle);
     assert_eq!(finding["evidence"][0]["offset"], 0);
     assert_eq!(finding["evidence"][0]["truncated"], false);
     let check = yara_check(analysis);
     assert_eq!(check["status"], "ok");
     assert_eq!(check["version"], "1.25.0");
-    assert_eq!(check["rule_count"], 2);
+    assert_eq!(check["rule_count"], 1);
     assert_eq!(check["findings_count"], 1);
     assert!(
         check["ruleset_digest"]
             .as_str()
             .unwrap()
             .starts_with("sha256:")
+    );
+}
+
+#[test]
+fn synthetic_critical_rule_maps_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = "nethr-synthetic-marker";
+    let sample = write_text(temp.path(), "synthetic.txt", marker);
+    assert_critical_yara_match(
+        temp.path(),
+        &sample,
+        "synthetic_test",
+        "synthetic",
+        "marker",
+        marker,
+    );
+}
+
+/// Called when the host refuses to write or read the EICAR file (for example
+/// Windows Defender real-time protection). `reason` describes the failure.
+fn on_eicar_blocked(reason: &str) {
+    // Fail-safe: any non-empty value other than an explicit "0"/"false" turns
+    // the requirement on, so a typo in CI cannot silently disable it.
+    let required = std::env::var(REQUIRE_EICAR_ENV).is_ok_and(|value| {
+        let value = value.trim();
+        !value.is_empty() && value != "0" && !value.eq_ignore_ascii_case("false")
+    });
+    if required {
+        panic!("{REQUIRE_EICAR_ENV} is set but the host blocks the EICAR test file: {reason}");
+    }
+    eprintln!(
+        "SKIPPED: eicar_rule_matches_eicar_sample did not run the EICAR match \
+         ({reason}); set {REQUIRE_EICAR_ENV}=1 to make this a failure"
+    );
+}
+
+#[test]
+fn eicar_rule_matches_eicar_sample() {
+    let temp = tempfile::tempdir().unwrap();
+    // Assembled at runtime; never stored in the repository.
+    let eicar_path = temp.path().join("eicar.com");
+    let blocked = match std::fs::write(&eicar_path, EICAR) {
+        Err(err) => Some(format!("write failed: {err}")),
+        Ok(()) => match std::fs::read(&eicar_path) {
+            Err(err) => Some(format!("read failed: {err}")),
+            Ok(bytes) if bytes != EICAR.as_bytes() => {
+                Some("file content changed after write".to_string())
+            }
+            Ok(_) => None,
+        },
+    };
+    if let Some(reason) = blocked {
+        on_eicar_blocked(&reason);
+        return;
+    }
+    assert_critical_yara_match(
+        temp.path(),
+        &eicar_path,
+        "eicar_test",
+        "eicar",
+        "eicar",
+        EICAR,
     );
 }
 
