@@ -109,7 +109,8 @@ and Linux (124 tests, including fake Unix socket and fake `clamscan`, MSRV 1.95
 check); `cargo audit` and `cargo deny check` pass. The optional real ClamAV
 test (`NETHR_TEST_CLAMAV=1`) reported `SKIPPED:` because ClamAV is not
 installed on the development host; Docker orchestration of that test was not
-automated. Details in `TESTING.md` §9.
+automated. CI run 50899562154 passed on Windows, Linux, MSRV 1.95, and
+cargo-deny in 2m37s. Details in `TESTING.md` §9.
 
 The project license is resolved as `MIT OR Apache-2.0` (2026-12-21).
 

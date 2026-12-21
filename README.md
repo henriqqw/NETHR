@@ -15,7 +15,8 @@ JSON and planned MCP integration.
 > or warnings and `cargo deny` passes. ClamAV's protocol paths are verified
 > against fake TCP/Unix servers and a fake `clamscan`; a real ClamAV was not
 > installed, so that optional test reported `SKIPPED:`. CI runs on Windows and
-> Linux; its first run on `main` passed (run 50880078395, 13m11s). Details in
+> Linux; its first run on `main` passed (run 50880078395, 13m11s), and the
+> ClamAV run passed (run 50899562154, 2m37s). Details in
 > [TESTING.md](TESTING.md) §9. ZIP, script heuristics, HTML, `rules update`, and
 > MCP remain planned.
 

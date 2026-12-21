@@ -91,10 +91,11 @@ The project has no release yet; the version follows SemVer when published.
   on Windows and Linux; the real EICAR match runs on Linux (Windows Defender
   blocks it on the development host). `cargo audit` reports no vulnerabilities
   and no warnings; `cargo deny check` passes without advisory ignores. The
-  first CI run on `main` passed (run 50880078395, 13m11s). ClamAV was verified
-  against fake protocol servers and a fake `clamscan`; a real ClamAV was not
-  installed, so the optional real test reported `SKIPPED:`. Real VirusTotal
-  requests are not verified.
+  CI runs on `main` passed for Phase 1 closure (50880078395), dependency
+  cleanup (50895739500), and ClamAV (`affede3`, 50899562154). ClamAV was
+  verified against fake protocol servers and a fake `clamscan`; a real ClamAV
+  was not installed, so the optional real test reported `SKIPPED:`. Real
+  VirusTotal requests are not verified.
 - ZIP, script heuristics, HTML, `rules update`, and MCP are not implemented
   yet.
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and

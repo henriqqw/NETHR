@@ -215,6 +215,9 @@ with fixed arguments. No dependency was added.
 | `cargo audit` 0.23.0 | **exit 0**: no vulnerabilities, no warnings (354 packages) | — |
 | `cargo deny check` 0.22.3 | **exit 0**: advisories, bans, licenses, sources ok | — |
 
+CI run 50899562154 for commit `affede3` passed on Windows, Linux, MSRV 1.95,
+and cargo-deny in 2m37s.
+
 Limitations: no real ClamAV installation was available, so the real protocol
 was not exercised; Docker orchestration of the optional test was not automated.
 The remote `clamd` endpoint path was tested only against a loopback fake
