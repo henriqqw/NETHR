@@ -422,42 +422,178 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         });
     }
 
-    // ClamAV is implemented in Phase 2; an explicit request is reported as unavailable.
-    if ctx.engines.explicit_contains(EngineId::Clamav) {
-        let detail = if ctx.engines.clamav_enabled {
-            "ClamAV engine is not implemented in this build (Phase 2)".to_string()
-        } else {
-            "disabled by configuration".to_string()
-        };
-        limitations.push(Limitation::new(
-            "ENGINE_UNAVAILABLE",
-            format!("ENGINE_UNAVAILABLE: clamav unavailable: {detail}"),
-        ));
-        checks.push(CheckRun {
-            kind: CheckKind::Engine,
-            name: "clamav".to_string(),
-            status: CheckStatus::Unavailable,
-            version: None,
-            detail: Some(detail),
-            duration_ms: 0,
-            ruleset_digest: None,
-            rule_count: None,
-            findings_count: 0,
-        });
-    } else if ctx.engines.is_auto() && ctx.engines.clamav_enabled {
-        // Enabled in auto but not implemented in this build: recorded as
-        // unavailable without making coverage incomplete.
-        checks.push(CheckRun {
-            kind: CheckKind::Engine,
-            name: "clamav".to_string(),
-            status: CheckStatus::Unavailable,
-            version: None,
-            detail: Some("ClamAV engine is not implemented in this build (Phase 2)".to_string()),
-            duration_ms: 0,
-            ruleset_digest: None,
-            rule_count: None,
-            findings_count: 0,
-        });
+    // ClamAV external engine (clamd INSTREAM or clamscan on stdin).
+    let explicit_clamav = ctx.engines.explicit_contains(EngineId::Clamav);
+    let auto_clamav = ctx.engines.is_auto() && ctx.engines.clamav_enabled;
+    if explicit_clamav || auto_clamav {
+        let probe = ctx.engines.clamav_probe(ctx.config);
+        match probe.state {
+            EngineState::Ready => {
+                if let Some(backend) = probe.backend {
+                    let start = Instant::now();
+                    let result = crate::engines::clamav::scan_file(
+                        &ctx.config.engines.clamav,
+                        path,
+                        backend,
+                    );
+                    let duration = elapsed_ms(start);
+                    match result {
+                        Ok(result) => {
+                            let matched = match result.outcome {
+                                crate::engines::clamav::ClamOutcome::Clean => None,
+                                crate::engines::clamav::ClamOutcome::Found(signature) => {
+                                    Some(crate::engines::clamav::finding_from_detection(
+                                        &signature,
+                                        probe.version.as_deref(),
+                                        ctx.config.limits.max_evidence_bytes,
+                                    ))
+                                }
+                            };
+                            let count = u32::from(matched.is_some());
+                            findings.extend(matched);
+                            checks.push(CheckRun {
+                                kind: CheckKind::Engine,
+                                name: "clamav".to_string(),
+                                status: CheckStatus::Ok,
+                                version: probe.version.clone(),
+                                detail: Some(format!("{} scan completed", result.backend.as_str())),
+                                duration_ms: duration,
+                                ruleset_digest: None,
+                                rule_count: None,
+                                findings_count: count,
+                            });
+                        }
+                        Err(crate::engines::clamav::ClamError::Timeout) => {
+                            limitations.push(Limitation::new(
+                                "ENGINE_TIMEOUT",
+                                format!(
+                                    "ENGINE_TIMEOUT: ClamAV scan exceeded {} seconds",
+                                    ctx.config.engines.clamav.timeout_seconds
+                                ),
+                            ));
+                            checks.push(CheckRun {
+                                kind: CheckKind::Engine,
+                                name: "clamav".to_string(),
+                                status: CheckStatus::Timeout,
+                                version: probe.version.clone(),
+                                detail: Some("scan timed out".to_string()),
+                                duration_ms: duration,
+                                ruleset_digest: None,
+                                rule_count: None,
+                                findings_count: 0,
+                            });
+                        }
+                        Err(crate::engines::clamav::ClamError::Unavailable(detail)) => {
+                            if explicit_clamav {
+                                limitations.push(Limitation::new(
+                                    "ENGINE_UNAVAILABLE",
+                                    format!("ENGINE_UNAVAILABLE: clamav unavailable: {detail}"),
+                                ));
+                            }
+                            checks.push(CheckRun {
+                                kind: CheckKind::Engine,
+                                name: "clamav".to_string(),
+                                status: CheckStatus::Unavailable,
+                                version: probe.version.clone(),
+                                detail: Some(detail),
+                                duration_ms: duration,
+                                ruleset_digest: None,
+                                rule_count: None,
+                                findings_count: 0,
+                            });
+                        }
+                        Err(crate::engines::clamav::ClamError::Error(detail)) => {
+                            limitations.push(Limitation::new(
+                                "ENGINE_ERROR",
+                                format!("ENGINE_ERROR: ClamAV: {detail}"),
+                            ));
+                            checks.push(CheckRun {
+                                kind: CheckKind::Engine,
+                                name: "clamav".to_string(),
+                                status: CheckStatus::Error,
+                                version: probe.version.clone(),
+                                detail: Some(detail),
+                                duration_ms: duration,
+                                ruleset_digest: None,
+                                rule_count: None,
+                                findings_count: 0,
+                            });
+                        }
+                    }
+                } else {
+                    let detail = "ClamAV probe did not select a backend".to_string();
+                    limitations.push(Limitation::new(
+                        "ENGINE_ERROR",
+                        format!("ENGINE_ERROR: ClamAV: {detail}"),
+                    ));
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "clamav".to_string(),
+                        status: CheckStatus::Error,
+                        version: probe.version.clone(),
+                        detail: Some(detail),
+                        duration_ms: 0,
+                        ruleset_digest: None,
+                        rule_count: None,
+                        findings_count: 0,
+                    });
+                }
+            }
+            EngineState::Unavailable => {
+                let detail = probe
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "unavailable".to_string());
+                if explicit_clamav {
+                    limitations.push(Limitation::new(
+                        "ENGINE_UNAVAILABLE",
+                        format!("ENGINE_UNAVAILABLE: clamav unavailable: {detail}"),
+                    ));
+                }
+                checks.push(CheckRun {
+                    kind: CheckKind::Engine,
+                    name: "clamav".to_string(),
+                    status: CheckStatus::Unavailable,
+                    version: probe.version.clone(),
+                    detail: Some(detail),
+                    duration_ms: 0,
+                    ruleset_digest: None,
+                    rule_count: None,
+                    findings_count: 0,
+                });
+            }
+            EngineState::Error | EngineState::Degraded => {
+                let detail = probe
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "clamav probe failed".to_string());
+                let (status, limitation_code, message) = if probe.timed_out {
+                    (
+                        CheckStatus::Timeout,
+                        "ENGINE_TIMEOUT",
+                        "ENGINE_TIMEOUT: ClamAV probe timed out".to_string(),
+                    )
+                } else {
+                    (
+                        CheckStatus::Error,
+                        "ENGINE_ERROR",
+                        format!("ENGINE_ERROR: ClamAV: {detail}"),
+                    )
+                };
+                limitations.push(Limitation::new(limitation_code, message));
+                checks.push(CheckRun {
+                    kind: CheckKind::Engine,
+                    name: "clamav".to_string(),
+                    status,
+                    version: probe.version.clone(),
+                    detail: Some(detail),
+                    duration_ms: 0,
+                    ruleset_digest: None,
+                    rule_count: None,
+                    findings_count: 0,
+                });
+            }
+        }
     }
 
     // HashDB engine.

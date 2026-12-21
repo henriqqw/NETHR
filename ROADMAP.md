@@ -1,11 +1,12 @@
 # NETHR — Incremental roadmap
 
 Status as of 2026-12-21: **Gate G0 passed; Phase 1 completed (all
-`specs/001` §11 exit criteria verified on Windows and Linux); the mandatory
-HashDB and VirusTotal engines from Phase 2 are implemented early. Next: the
-rest of Phase 2.** Phase 0 (specification) is complete as a
-draft. No dates; each phase ends with verifiable criteria and starts only after
-the previous one is accepted.
+`specs/001` §11 exit criteria verified on Windows and Linux); the ClamAV,
+HashDB, and VirusTotal engines from Phase 2 are implemented early. Next: the
+rest of Phase 2 (ZIP analyzer, script heuristics, HTML report, `rules
+update`).** Phase 0 (specification) is complete as a draft. No dates; each
+phase ends with verifiable criteria and starts only after the previous one is
+accepted.
 
 Size legend: S (small), M (medium), L (large) — relative effort, not a deadline.
 
@@ -66,9 +67,9 @@ Functional deliverables (FR-001..FR-013, CLI §3.1–3.5):
    exit codes; structured errors; atomic `--output`.
 8. Unit/integration/security tests from `TESTING.md` applicable to the phase.
 
-Outside Phase 1: ClamAV, ZIP, scripts, HTML, `rules update`, MCP. HashDB and
-VirusTotal belong to Phase 2 but were delivered in the same build (see
-Phase 2).
+Outside Phase 1: ClamAV, ZIP, scripts, HTML, `rules update`, MCP. HashDB,
+VirusTotal, and ClamAV belong to Phase 2 but were delivered ahead of schedule
+(see Phase 2).
 
 Exit criterion: all items in `specs/001` §11, with commands and real results
 recorded in the phase report (not just "it compiles"). Update README (actual
@@ -99,15 +100,28 @@ dropped from 373 to 354 packages; `cargo audit` and `cargo deny check` pass with
 no advisory ignore. Verified on Windows (106 tests, release build) and Linux
 (105 tests, MSRV 1.95 check); details in `TESTING.md` §9.
 
+External ClamAV engine (ADR-0004, accepted): `clamd` over TCP or Unix socket
+(`PING`/`VERSION`/`INSTREAM`) and `clamscan` via stdin with fixed arguments,
+status probing (`--check-clamav` discovers the version), explicit/auto
+selection semantics, timeouts, bounded responses, child kill, and critical
+`clamav:<signature>` findings. Verified on Windows (121 tests, release build)
+and Linux (124 tests, including fake Unix socket and fake `clamscan`, MSRV 1.95
+check); `cargo audit` and `cargo deny check` pass. The optional real ClamAV
+test (`NETHR_TEST_CLAMAV=1`) reported `SKIPPED:` because ClamAV is not
+installed on the development host; Docker orchestration of that test was not
+automated. Details in `TESTING.md` §9.
+
 The project license is resolved as `MIT OR Apache-2.0` (2026-12-21).
 
 ## Phase 2 — External engines, rules, and compressed files · M · partially delivered
 
-Deliverables (items 2, 3, and 8 are implemented and tested; the rest are
+Deliverables (items 1, 2, 3, and 8 are implemented and tested; the rest are
 planned):
 
-1. ClamAV engine (clamd INSTREAM + clamscan stdin), status and timeout; tests
-   with a fake server and optional Docker test with EICAR.
+1. **Done.** ClamAV engine (clamd INSTREAM + clamscan stdin), status and
+   timeout; fake TCP/Unix server and fake `clamscan` tests, plus an optional
+   real-EICAR test gated by `NETHR_TEST_CLAMAV=1` (requires a local ClamAV;
+   Docker orchestration was not automated).
 2. **Done.** Mandatory local offline `hashdb` engine: format validation,
    digest, `LIM-013` fixed limits, `HASHDB_LIMIT`, status, and tests
    (`tests/engines_hashdb.rs` and unit tests).
@@ -194,9 +208,10 @@ phase.
   no longer blocking. If a later dependency change makes `yara-x`/`rusqlite`
   infeasible, the stack is re-evaluated before further work.
 - **Phase 2** depends on an installed ClamAV for the real integration test; the
-  fake test covers the protocol, and Docker covers the real engine when
-  available. Without ClamAV, the phase can be accepted with the real test marked
-  as pending and documented — never silently omitted. VirusTotal tests use a
+  fake TCP/Unix servers and fake `clamscan` cover the protocol, and the
+  optional real test requires a local ClamAV when `NETHR_TEST_CLAMAV=1`.
+  Without ClamAV, the phase can be accepted with the real test marked as
+  pending and documented — never silently omitted. VirusTotal tests use a
   local fake HTTP server and do not depend on the real service or a real API
   key.
 - **MCP (Phase 3)** depends on `rmcp` and the Tokio runtime confined to the

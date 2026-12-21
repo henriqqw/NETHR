@@ -110,7 +110,7 @@ As per spec 002 §5.1. Recognized metadata: `nethr_severity`,
 - `rule_count` is the number of successfully compiled rules.
 - The digest is recorded in `coverage.checks` and in `engines status`.
 
-## 4. ClamAV (Phase 2)
+## 4. ClamAV (implemented)
 
 ### 4.1 Integration
 
@@ -125,9 +125,9 @@ Modes (`engines.clamav.mode`):
 | `clamscan` | `clamscan` subprocess, sample sent via stdin |
 | `auto` (default) | tries the configured `clamd`; if unavailable, tries `clamscan` in PATH/configured |
 
-Configuration: `enabled` (default `true` in Phase 2, but only selected in
-`auto` if available), `mode`, `clamd_endpoint` (`tcp://host:port` or
-`unix:///path`), `clamscan_path`, `timeout_seconds` (default 120).
+Configuration: `enabled` (default `true`; only selected in `auto` if
+available), `mode`, `clamd_endpoint` (`tcp://host:port` or `unix:///path`),
+`clamscan_path`, `timeout_seconds` (default 120).
 
 Endpoint validation: valid host/port; unix socket only on Unix platforms. No
 implicit TLS; if the remote endpoint is used, transport security is the
@@ -169,6 +169,21 @@ the configured endpoint.
 A `FOUND` match → `critical`/`high` finding with `source.type: clamav`. `OK`
 does not produce a finding. ClamAV version in `coverage.checks`. A `FOUND`
 detection dominates the verdict (`malicious`).
+
+### 4.5 Status and selection
+
+- `engines status` probes without sending a sample: `clamd` sends `PING` (and
+  `VERSION` with `--check-clamav`); `clamscan` checks the executable (and runs
+  `--version` with `--check-clamav`); `auto` tries `clamd` first, then
+  `clamscan`.
+- `ready` when the probe responds, `unavailable` if disabled or the endpoint/
+  binary is missing, `error` on an error or timeout. A probe is bounded to 5 s;
+  `engines status` never fails the command because ClamAV is absent.
+- In explicit selection, unavailable/disabled adds `ENGINE_UNAVAILABLE`; in
+  `auto`, an unavailable engine is recorded as `unavailable` without a
+  limitation. Scan errors/timeouts add `ENGINE_ERROR`/`ENGINE_TIMEOUT`.
+- A completed `ok` check (including clean `stream: OK`/exit 0) is
+  detection-capable and appears in `coverage.checks` with `version`.
 
 ## 5. HashDB (mandatory; implemented)
 

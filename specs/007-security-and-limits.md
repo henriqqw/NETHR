@@ -259,16 +259,26 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
   LIM-001, batch above LIM-003, truncated analysis, name/string with
   ANSI/ESC/CR/NUL, HTML/Markdown injection, SQL injection in history filters,
   invalid engine JSON, engine timeout.
-- No call to `Command` in the crate in Phase 1 (ClamAV only in Phase 2, with
-  fixed arguments and sample via stdin).
+- The Phase 1 core made no call to `Command`. ClamAV now uses fixed `clamscan`
+  arguments (`--version` and `--no-summary -`) with the sample on stdin and
+  never passes the sample path; `clamd` streams the sample via INSTREAM. Both
+  paths enforce timeouts and bounded responses.
 - No network in the static core except the opt-in VirusTotal SHA-256 lookup
-  implemented per ADR-0012; HashDB is offline and `engines status` makes no
-  network request.
+  implemented per ADR-0012 and an operator-configured ClamAV endpoint; HashDB
+  is offline and `engines status` never contacts VirusTotal (ClamAV status
+  probes only `PING`/`VERSION`).
 - Review `grep` confirms absence of `unsafe`, `unwrap` in production code, and
   secrets in the repository.
 
-## 13. HashDB, VirusTotal, and remaining Phase 2 security criteria
+## 13. HashDB, VirusTotal, ClamAV, and remaining Phase 2 security criteria
 
+- ClamAV: tests use a local fake `clamd` TCP server and a fake Unix socket
+  server (no real network) covering INSTREAM clean/found/error/EOF/timeout,
+  probe and `--check-clamav`, malformed endpoint validation, disabled and
+  unavailable selection semantics, and a fake `clamscan` subprocess on Unix
+  covering stdin-only input, fixed arguments, exit codes 0/1/2, invalid output,
+  and child kill on timeout. The optional real test is gated by
+  `NETHR_TEST_CLAMAV=1`; remote endpoints are operator-configured and documented.
 - HashDB: tests cover format validation with line numbers, duplicates, digest
   determinism, match/non-match, `LIM-013` bounds (64 files, 256 MiB total,
   5,000,000 unique hashes) → `HASHDB_LIMIT` and incomplete coverage,
@@ -287,6 +297,6 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
   local.
 - No sample bytes are sent by HashDB or VirusTotal; VirusTotal sends only the
   SHA-256 and API key.
-- HashDB and VirusTotal security tests are implemented and verified in the
-  current build (see `TESTING.md`); the ClamAV, `rules update`, ZIP, script,
-  HTML, and MCP criteria remain for their phases.
+- HashDB, VirusTotal, and ClamAV security tests are implemented and verified in
+  the current build (see `TESTING.md`); `rules update`, ZIP, script, HTML, and
+  MCP criteria remain for their phases or planned deliverables.

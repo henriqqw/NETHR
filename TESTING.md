@@ -1,10 +1,10 @@
 # NETHR — Testing strategy and execution
 
-> Status as of 2026-12-21: **Phase 1, HashDB, and VirusTotal are implemented
-> and tested on Windows (106 tests) and Linux (105 tests, including the real
-> EICAR match)**. Sections 1–8 define
-> the strategy; §9 records the results actually obtained, with their
-> limitations. Rows marked Phase 2/3 below are not implemented yet.
+> Status as of 2026-12-21: **Phase 1, ClamAV, HashDB, and VirusTotal are
+> implemented and tested on Windows (121 tests) and Linux (124 tests, including
+> the real EICAR match)**. Sections 1–8 define the strategy; §9 records the
+> results actually obtained, with their limitations. Rows marked Phase 2/3
+> below are not implemented yet unless marked implemented.
 
 ## 1. Approach
 
@@ -38,8 +38,8 @@
 | JSON/Schema contract | envelope, `kind`, required fields, `schema_version`, generated JSON Schema | `tests/contract_*.rs` |
 | Security/abuse | path traversal, symlink, special file, limits, ANSI/CR/NUL, HTML/Markdown/SQL injection, malformed inputs | `tests/security_*.rs` |
 | YARA-X engine | EICAR rule, invalid rule, deterministic digest, `finding_key`, deterministic timeout | unit integration |
-| ClamAV protocol | fake TCP/Unix server (`INSTREAM`, chunking, OK/FOUND/ERROR/EOF responses, timeout, version) | unit integration (Phase 2) |
-| Real ClamAV integration | `clamd`/`clamscan` in a Docker container with EICAR | optional, gated by `NETHR_TEST_CLAMAV=1` (Phase 2) |
+| ClamAV protocol | fake TCP/Unix server (`INSTREAM`, chunking, OK/FOUND/ERROR/EOF responses, timeout, version), fake `clamscan` on stdin, probe/`--check-clamav`, selection semantics | `src/engines/clamav.rs` unit tests + `tests/engines_clamav.rs` (implemented) |
+| Real ClamAV integration | real `clamd`/`clamscan` with EICAR using a local ClamAV installation | optional, gated by `NETHR_TEST_CLAMAV=1` in `tests/engines_clamav.rs`; Docker not automated (implemented, not run locally) |
 | HashDB engine | format validation with line numbers, duplicates, digest, match/non-match, `LIM-013` bounds → `HASHDB_LIMIT`, status, `ENGINE_ERROR` | `src/engines/hashdb.rs` unit tests + `tests/engines_hashdb.rs` (implemented) |
 | VirusTotal engine | local fake HTTP server: 200 malicious/suspicious/clean, 404, 401/403, 429, malformed JSON/missing stats, timeout, missing key, disabled, base URL validation, response size limit, no upload, key never in output/logs | `src/engines/virustotal.rs` unit tests + `tests/engines_virustotal.rs` (implemented) |
 | Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (Phase 2) |
@@ -95,7 +95,8 @@
 | HashDB limit exceeded | >64 files / >256 MiB total / >5,000,000 unique hashes | `HASHDB_LIMIT`, incomplete coverage, no loading beyond the limit |
 | VirusTotal key leakage | 401/403, status, logs, errors | key absent from all output; key read only from env var |
 | VirusTotal upload attempt | any scan | only `GET /files/{sha256}`; no upload; no sample bytes |
-| Sample does not execute | any fixture | no call to `Command`/exec in Phase 1; review/CI test |
+| ClamAV response/process errors | malformed/oversized/EOF response, invalid exit code, timeout | `ENGINE_ERROR`/`ENGINE_TIMEOUT`, no finding, no `clean` verdict; child killed on timeout |
+| Sample does not execute | any fixture | no sample execution; `clamscan` gets fixed args and stdin only; no sample path passed |
 
 ## 5. Contracts to lock in tests
 
@@ -153,16 +154,17 @@ cargo test --test engines_yara -- --nocapture
 CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests, and the release build
 on Windows and Linux, `cargo check` on the 1.95 MSRV, and `cargo-deny`.
 
-Optional test with real ClamAV (Phase 2, requires Docker and the `docker`
-binary):
+Optional test with real ClamAV (requires a locally installed, available
+ClamAV — `clamd` or `clamscan`; Docker is not automated by the test):
 
 ```powershell
 $env:NETHR_TEST_CLAMAV = "1"
-cargo test --test clamav_integration -- --nocapture
+cargo test --test engines_clamav optional_real_clamav_detects_eicar -- --nocapture
 ```
 
-Without `NETHR_TEST_CLAMAV`, the real test is marked ignored/skipped with a
-message; it never fails due to missing Docker.
+Without `NETHR_TEST_CLAMAV`, the test prints `SKIPPED:` and passes. With
+`NETHR_TEST_CLAMAV=1`, it fails if ClamAV is unavailable or does not detect the
+EICAR test file.
 
 Gate G0 build time/size is recorded in `docs/RESEARCH.md` §7; Phase 1 results
 are in §9 below.
@@ -191,6 +193,34 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-21 — ClamAV external engine (ADR-0004)
+
+Code: `src/engines/clamav.rs`, status/probe integration in
+`src/engines/mod.rs`, configuration validation in `src/config.rs`, pipeline and
+verdict wiring, and `tests/engines_clamav.rs`. ClamAV is external: `clamd`
+`PING`/`VERSION`/`INSTREAM` over TCP or Unix socket, and `clamscan` via stdin
+with fixed arguments. No dependency was added.
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **121 passed**, 0 failed (50 unit + 71 integration) | **124 passed**, 0 failed (49 unit + 75 integration) |
+| ClamAV tests | **10 passed** (fake TCP `clamd`, fake `clamscan` only on Unix) | **14 passed** (adds fake Unix socket and fake `clamscan` tests) |
+| EICAR end-to-end match (YARA) | **not run**: Defender blocks the file; `SKIPPED:` | **run and passed** |
+| Optional real ClamAV test | **not run**: `NETHR_TEST_CLAMAV` unset; test printed `SKIPPED:` | **not run**: `NETHR_TEST_CLAMAV` unset; test printed `SKIPPED:` |
+| `cargo build --release --locked` | exit 0; 14.6 s incremental; `nethr.exe` 32,610,304 bytes | not rerun after this change (CI covers Linux release build) |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo audit` 0.23.0 | **exit 0**: no vulnerabilities, no warnings (354 packages) | — |
+| `cargo deny check` 0.22.3 | **exit 0**: advisories, bans, licenses, sources ok | — |
+
+Limitations: no real ClamAV installation was available, so the real protocol
+was not exercised; Docker orchestration of the optional test was not automated.
+The remote `clamd` endpoint path was tested only against a loopback fake
+server. ZIP, script heuristics, HTML, `rules update`, and MCP remain
+unimplemented; the Windows EICAR match remains blocked by Defender locally and
+runs on Linux.
 
 ### 2026-12-21 — Dependency cleanup (ADR-0013: `time` + YARA-X committed proto code)
 

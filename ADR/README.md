@@ -12,7 +12,7 @@ Possible statuses: `proposed`, `accepted`, `superseded by ADR-xxxx`,
 | [0001](0001-modular-monolith-single-crate.md) | Modular monolith in a single crate (lib + bin) | proposed |
 | [0002](0002-static-first-no-execution.md) | Static analysis first; never execute the sample | proposed |
 | [0003](0003-yara-x-engine.md) | YARA-X as the embedded signature engine | proposed |
-| [0004](0004-clamav-external-engine.md) | ClamAV as an external engine via clamd/clamscan | proposed |
+| [0004](0004-clamav-external-engine.md) | ClamAV as an external engine via clamd/clamscan | accepted |
 | [0005](0005-binary-parsing-pure-rust-lief-deferred.md) | Binary parsing in pure Rust; LIEF deferred | proposed |
 | [0006](0006-sqlite-rusqlite.md) | SQLite via bundled rusqlite and report snapshot | proposed |
 | [0007](0007-json-first-cli-contract.md) | JSON-first contract, structured errors, and exit codes | proposed |

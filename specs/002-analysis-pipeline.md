@@ -233,7 +233,7 @@ sample-derived data.
 - Evidence: matched patterns provided by YARA-X (limit per finding), with offset
   when available. Never include the entire rule or content outside the match.
 
-### 5.2 ClamAV (Phase 2)
+### 5.2 ClamAV (implemented)
 
 - A `FOUND` response generates a finding `category: signature`,
   `severity: critical`, `confidence: high`, `source.type: clamav`,

@@ -131,7 +131,8 @@ External verification tools (not crate dependencies):
 3. Access to crates.io on the first build (or vendor cache); subsequent builds
    with `--locked` are offline after `cargo fetch`.
 4. No build-time downloads beyond Cargo itself (no `lief-build`, no `protoc`).
-5. Docker (optional): real ClamAV integration test in Phase 2.
+5. ClamAV (optional, external): a local `clamd` or `clamscan` for the optional
+   real test (`NETHR_TEST_CLAMAV=1`); Docker is not automated by the test.
 
 ## 7. Reproducibility and update strategy
 
@@ -151,7 +152,7 @@ External verification tools (not crate dependencies):
 | Gate G0 release build of all Phase 1 dependencies | **Passed** on 2026-12-21: exit 0, 308.6 s, 391 packages in `Cargo.lock`, no `protoc`/`clang` |
 | Gate G0 YARA-X + bundled SQLite smoke tests | **Passed**: 2 tests, 0 failures (`cargo test --test gate_g0 --locked`) |
 | Feature consistency of `yara-x` at compile time | Confirmed by Gate G0 and the full test suite: `constant-folding`, `default-modules`, `exact-atoms`, `fast-regexp`, without `generate-proto-code` (in-process compile/scan/timeout API present) |
-| Integration tests with real ClamAV | Not run (ClamAV not installed; Docker available) — Phase 2 |
+| Integration tests with real ClamAV | **Not run**: no local ClamAV; the optional test (`NETHR_TEST_CLAMAV=1`) printed `SKIPPED:`. Protocol verified with fake TCP/Unix servers and a fake `clamscan` |
 | Full build with `ureq` (VirusTotal) and the HashDB/VirusTotal engines | **Passed** on 2026-12-21: `cargo build --release --locked` exit 0 (148.8 s incremental after Gate G0; binary 32,455,680 bytes) |
 | fmt / clippy / tests on the full build | **Passed**: `cargo fmt --check`, `cargo clippy --all-targets --locked -D warnings`, `cargo test --workspace --locked` with 104 passed, 0 failed (`TESTING.md` §9). VirusTotal behavior verified only against a loopback fake server |
 | Linux build and tests | **Passed** on 2026-12-21 in WSL2 Ubuntu 26.04 (kernel 6.18), Rust 1.98.0: fmt and clippy exit 0; `cargo test --workspace --locked` 103 passed, 0 failed (one Windows-only unit test is not compiled on Linux); `cargo build --release --locked` exit 0, 283 s cold, binary 47,949,392 bytes |
@@ -159,5 +160,6 @@ External verification tools (not crate dependencies):
 | `cargo audit` (0.23.0) | **Passed**, exit 0: no vulnerabilities and no warnings after ADR-0013 (354 packages; `chrono` and `yara-x-proto` removed). Phase 1 closure had one unmaintained warning for `chrono` (RUSTSEC-2026-0543) |
 | `cargo deny check` (0.22.3) | **Passed** (advisories, bans, licenses, sources ok) with `deny.toml`; no advisory ignore after ADR-0013; transitive duplicate-version warnings remain (non-failing) |
 | Dependency cleanup (ADR-0013) | **Passed** on 2026-12-21: Windows and Linux fmt/clippy exit 0; Windows `cargo test --workspace --locked` 106 passed, Linux 105 passed (one Windows-only test); Windows release build exit 0 (81.3 s incremental, binary 32,440,832 bytes); Linux MSRV 1.95 `cargo check --workspace --all-targets --locked` exit 0; `cargo audit` and `cargo deny check` exit 0 |
-| CI | `.github/workflows/ci.yml`: Windows + Linux fmt/clippy/test/release build, MSRV 1.95 `cargo check`, and `cargo-deny`; first run happens on push |
+| ClamAV external engine (ADR-0004) | **Passed** on 2026-12-21: Windows and Linux fmt/clippy exit 0; Windows `cargo test --workspace --locked` 121 passed, Linux 124 passed (adds fake Unix socket and fake `clamscan`); Windows release build exit 0 (14.6 s incremental, binary 32,610,304 bytes); Linux MSRV 1.95 `cargo check` exit 0; `cargo audit` and `cargo deny check` exit 0; real ClamAV not run (`SKIPPED:`) |
+| CI | `.github/workflows/ci.yml`: Windows + Linux fmt/clippy/test/release build, MSRV 1.95 `cargo check`, and `cargo-deny`; first run on `main` passed (run 50880078395); no subsequent ClamAV push verified in this session |
 | `rmcp` / `tokio` compile and behavior | Not run — Phase 3 (not in `Cargo.toml` yet) |

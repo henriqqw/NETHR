@@ -144,7 +144,7 @@ struct EnginesArgs {
 enum EnginesCommand {
     /// Show engine availability and configuration
     Status {
-        /// Probe ClamAV availability (accepted; ClamAV is implemented in Phase 2)
+        /// Probe ClamAV availability and discover its version
         #[arg(long = "check-clamav", action = ArgAction::SetTrue)]
         check_clamav: bool,
     },

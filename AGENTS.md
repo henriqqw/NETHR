@@ -6,12 +6,12 @@ Order: `README.md` → `specs/README.md` and area specs → relevant `ADR/` →
 `ROADMAP.md` → `ARCHITECTURE.md` → `TECH_STACK.md` → `TESTING.md` →
 `SECURITY.md` → `CONTRIBUTING.md`.
 
-Status as of 2026-12-21: **Phase 1 completed, plus the HashDB and
+Status as of 2026-12-21: **Phase 1 completed, plus the ClamAV, HashDB, and
 VirusTotal engines** (see `ROADMAP.md`). The CLI commands `scan`/`analyze`,
 `hash`, `history`, `report`, and `engines status` exist; tests pass on Windows
-and Linux, and CI runs both (`TESTING.md` §9). ClamAV, ZIP,
-script heuristics, HTML, `rules update`, and MCP do **not** exist yet; do not
-claim them before implementing them. The next work is the rest of Phase 2.
+and Linux, and CI runs both (`TESTING.md` §9). ZIP, script heuristics, HTML,
+`rules update`, and MCP do **not** exist yet; do not claim them before
+implementing them. The next work is the rest of Phase 2.
 
 ## 2. Mandatory workflow
 
@@ -43,8 +43,9 @@ cargo build --release --locked
 
 - Always run tests with `--locked` when `Cargo.lock` exists; test data directory
   in `tempfile` + `NETHR_HOME`/`--home`.
-- Real ClamAV test is optional: `NETHR_TEST_CLAMAV=1` (Phase 2). Never pretend
-  it ran when it did not.
+- Real ClamAV test is optional: `NETHR_TEST_CLAMAV=1` requires a locally
+  installed, available ClamAV (`clamd` or `clamscan`); without the variable the
+  test prints `SKIPPED:` and passes. Never pretend it ran when it did not.
 - `cargo deny check` / `cargo audit` when available; state their absence.
 
 ## 4. Hard rules

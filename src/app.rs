@@ -644,9 +644,9 @@ pub fn report(home: &Path, analysis_id: &str) -> Result<Analysis> {
 pub fn engines_status(
     config: &Config,
     home: &Path,
-    _check_clamav: bool,
+    check_clamav: bool,
 ) -> Result<Vec<EngineStatusEntry>> {
-    let runtime = EngineRuntime::for_status(config, home);
+    let runtime = EngineRuntime::for_status(config, home, check_clamav);
     Ok(runtime.status_entries(config))
 }
 

@@ -1,10 +1,11 @@
 # NETHR — Architecture
 
-> Status (2026-12-21): **Phase 1 is implemented, with the HashDB and
+> Status (2026-12-21): **Phase 1 is implemented, with the ClamAV, HashDB, and
 > VirusTotal engines**; specs and ADRs are still drafts/proposals pending
 > acceptance. This document describes the architecture as built and the rules
-> the implementation follows; the `mcp` adapter, ClamAV, ZIP/script analyzers,
-> and HTML rendering are planned for later phases and marked as such.
+> the implementation follows; the `mcp` adapter, ZIP/script analyzers,
+> `rules update`, and HTML rendering are planned for later phases and marked as
+> such.
 
 ## 1. One-sentence view
 
@@ -71,7 +72,7 @@ The diagram shows the logical layers. The implemented source modules
 | `security` | path policy (ADS/device paths), terminal sanitization, file guards | `error` |
 | `config` | TOML, env, defaults, home resolution, limits; unknown-key validation | `error` |
 | `analyze` | format identification, strings, indicators, PE/ELF analyzers (`identify`, `strings`, `indicators`, `pe`, `elf`); ZIP/script/documents in later phases | `config`, `domain`, `security` |
-| `engines` | engine selection/status + YARA-X (`yara`), HashDB (`hashdb`), VirusTotal (`virustotal`); ClamAV reported `unavailable` until Phase 2 | `config`, `domain`, `error`, `security` |
+| `engines` | engine selection/status + YARA-X (`yara`), ClamAV (`clamav`), HashDB (`hashdb`), VirusTotal (`virustotal`) | `config`, `domain`, `error`, `security` |
 | `verdict` | versioned verdict policy and coverage consolidation | `domain` |
 | `pipeline` | per-file analysis orchestration: identify → hash → analyzers → engines → verdict | `analyze`, `config`, `domain`, `engines`, `error`, `security`, `verdict` |
 | `storage` | SQLite: schema, migrations, transactional writes, history queries | `domain`, `error` |
@@ -96,7 +97,7 @@ input (path)
   → analysis::identify (content, not extension)
   → analysis::hash (SHA-256/SHA-1/MD5 streaming)
   → analysis::analyzers[format] (reads up to LIM-002 bytes)
-  → engines::selected (YARA-X, HashDB, VirusTotal; ClamAV in Phase 2)
+  → engines::selected (YARA-X, ClamAV, HashDB, VirusTotal)
   → verdict::consolidate (findings + coverage → verdict + reasons)
   → storage::save (single transaction; JSON snapshot + indexes)   [unless --no-store]
   → report::render (text | JSON | Markdown | HTML)

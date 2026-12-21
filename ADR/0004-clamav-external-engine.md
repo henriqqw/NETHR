@@ -1,6 +1,6 @@
 # ADR-0004 — ClamAV as an external engine via clamd/clamscan
 
-Status: proposed · Date: 2026-12-21
+Status: accepted · Date: 2026-12-21
 
 ## Context
 

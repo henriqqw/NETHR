@@ -6,24 +6,28 @@ JSON and planned MCP integration.
 ## Status
 
 > **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
-> VirusTotal engines (ADR-0012) are implemented ahead of the rest of Phase 2.**
-> No release has been published. Validated with Rust 1.98.0 on Windows 10
-> x86_64 (106 tests) and Linux x86_64 (105 tests, including the real EICAR
-> match): fmt, clippy `-D warnings`, `cargo test --locked`, and
-> `cargo build --release --locked` all pass; MSRV 1.95 checks;
-> `cargo audit` reports no vulnerabilities or warnings and `cargo deny` passes.
-> CI runs on Windows and Linux; its first run on `main` passed (run
-> 50880078395, 13m11s). Details in [TESTING.md](TESTING.md) §9. ClamAV, ZIP,
-> script heuristics, HTML, `rules update`, and MCP remain planned.
+> VirusTotal engines (ADR-0012) and the external ClamAV engine (ADR-0004) are
+> implemented ahead of the rest of Phase 2.** No release has been published.
+> Validated with Rust 1.98.0 on Windows 10 x86_64 (121 tests) and Linux x86_64
+> (124 tests, including the real EICAR match): fmt and clippy `-D warnings`
+> pass on both; `cargo test --locked` passes; the Windows release build passes
+> and MSRV 1.95 checks pass on Linux; `cargo audit` reports no vulnerabilities
+> or warnings and `cargo deny` passes. ClamAV's protocol paths are verified
+> against fake TCP/Unix servers and a fake `clamscan`; a real ClamAV was not
+> installed, so that optional test reported `SKIPPED:`. CI runs on Windows and
+> Linux; its first run on `main` passed (run 50880078395, 13m11s). Details in
+> [TESTING.md](TESTING.md) §9. ZIP, script heuristics, HTML, `rules update`, and
+> MCP remain planned.
 
 ## What NETHR is
 
 - Local, non-interactive tool for static file triage. **Implemented:** format
   identification, streaming hashes, PE/ELF metadata, strings and indicators,
-  YARA-X, local HashDB, opt-in VirusTotal SHA-256 lookup (hash only; no
+  YARA-X, external ClamAV (clamd INSTREAM or `clamscan` with the sample on
+  stdin), local HashDB, opt-in VirusTotal SHA-256 lookup (hash only; no
   upload), verdict and coverage, SQLite history, and JSON/Markdown/text
-  reports. **Planned (Phase 2):** external ClamAV, ZIP, script heuristics,
-  `rules update`, and HTML.
+  reports. **Planned (Phase 2):** ZIP, script heuristics, `rules update`, and
+  HTML.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
 - **AI-native (planned, Phase 3):** MCP (stdio) server with typed tools so
@@ -102,7 +106,7 @@ Full contract (flags, JSON, errors, exit codes):
 ```
 input → path/limits policy → content-based identification → hashes
         → static analyzers (PE/ELF/strings/indicators; later ZIP/scripts/documents)
-        → engines (YARA-X, HashDB, VirusTotal; later ClamAV)
+        → engines (YARA-X, ClamAV, HashDB, VirusTotal)
         → verdict + coverage → SQLite (snapshot) → JSON/Markdown/text (HTML later)
 ```
 
@@ -133,18 +137,22 @@ Details in [ARCHITECTURE.md](ARCHITECTURE.md).
 - MSVC Build Tools (C compiler for bundled SQLite via `rusqlite`).
 - VirusTotal is optional and opt-in; its API key is read only from an
   environment variable.
-- ClamAV is optional and external (Phase 2), installed by the operator.
-- Docker is optional for the real ClamAV integration test (Phase 2).
+- ClamAV is optional and external, installed by the operator (`clamd` or
+  `clamscan`).
+- The optional real ClamAV test (`NETHR_TEST_CLAMAV=1`) requires a local
+  ClamAV; Docker is not automated by the test.
 
 ## Roadmap
 
 Phase 0 (specification) completed as a draft. Gate G0 (compilation spike)
 passed on 2026-12-21 (release build 308.6 s, 391 packages at the time, 2 smoke
 tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
-together with the mandatory HashDB and VirusTotal engines, and its exit
-criteria are verified on Windows and Linux. Next: the rest of Phase 2 (ClamAV, ZIP, scripts,
-`rules update`, HTML), Phase 3 (MCP), Phase 4 (documents/LIEF), and Phase 5
-(sandbox/quarantine). Details and criteria in [ROADMAP.md](ROADMAP.md).
+together with the mandatory HashDB, VirusTotal, and external ClamAV engines,
+and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
+are verified without a real ClamAV installation. Next: the rest of Phase 2
+(ZIP, scripts, `rules update`, HTML), Phase 3 (MCP), Phase 4
+(documents/LIEF), and Phase 5 (sandbox/quarantine). Details and criteria in
+[ROADMAP.md](ROADMAP.md).
 
 ## License
 

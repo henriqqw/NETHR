@@ -14,6 +14,7 @@ pub fn is_detection_check(check: &CheckRun) -> bool {
     match check.kind {
         CheckKind::Engine => match check.name.as_str() {
             "yara-x" => check.rule_count.unwrap_or(0) >= 1,
+            "clamav" => true,
             "hashdb" => check.rule_count.unwrap_or(0) >= 1,
             "virustotal" => true,
             _ => false,

@@ -1,15 +1,18 @@
 //! Signature engine runtime: selection, status, and rule loading.
 
+pub mod clamav;
 pub mod hashdb;
 pub mod virustotal;
 pub mod yara;
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde_json::json;
 
 use crate::config::{Config, EngineId, EngineSelection};
 use crate::domain::{EngineState, EngineStatusEntry};
+use crate::engines::clamav::ClamavProbe;
 use crate::engines::hashdb::HashDbLoad;
 use crate::engines::virustotal::VirusTotalState;
 use crate::engines::yara::{YARA_X_VERSION, YaraLoad};
@@ -26,6 +29,8 @@ pub struct EngineRuntime {
     pub clamav_mode: String,
     pub clamav_endpoint: String,
     pub clamav_timeout_seconds: u64,
+    clamav_check: bool,
+    clamav_probe: OnceLock<ClamavProbe>,
 }
 
 impl EngineRuntime {
@@ -37,7 +42,7 @@ impl EngineRuntime {
         rules_override: &[PathBuf],
         home: &Path,
     ) -> Result<Self> {
-        let runtime = Self::build(config, selection, rules_override, home);
+        let runtime = Self::build(config, selection, rules_override, home, true);
         if let Some(err) = &runtime.hashdb.config_error {
             return Err(crate::error::NethrError::config(
                 err.message.clone(),
@@ -49,8 +54,8 @@ impl EngineRuntime {
 
     /// Prepares engines for `engines status`; hash database configuration
     /// errors are reflected as engine status `error` instead of failing.
-    pub fn for_status(config: &Config, home: &Path) -> Self {
-        Self::build(config, EngineSelection::None, &[], home)
+    pub fn for_status(config: &Config, home: &Path, check_clamav: bool) -> Self {
+        Self::build(config, EngineSelection::None, &[], home, check_clamav)
     }
 
     fn build(
@@ -58,6 +63,7 @@ impl EngineRuntime {
         selection: EngineSelection,
         rules_override: &[PathBuf],
         home: &Path,
+        clamav_check: bool,
     ) -> Self {
         let yara_enabled = config.engines.yara.enabled;
         let (dirs, lenient) = if !rules_override.is_empty() {
@@ -95,7 +101,15 @@ impl EngineRuntime {
             clamav_mode: config.engines.clamav.mode.clone(),
             clamav_endpoint: config.engines.clamav.clamd_endpoint.clone(),
             clamav_timeout_seconds: config.engines.clamav.timeout_seconds,
+            clamav_check,
+            clamav_probe: OnceLock::new(),
         }
+    }
+
+    /// Probes ClamAV at most once per scan/status run.
+    pub fn clamav_probe(&self, config: &Config) -> &ClamavProbe {
+        self.clamav_probe
+            .get_or_init(|| clamav::probe(&config.engines.clamav, self.clamav_check))
     }
 
     pub fn is_auto(&self) -> bool {
@@ -171,21 +185,31 @@ impl EngineRuntime {
             }),
         });
 
+        let clamav_probe = self.clamav_probe(config);
         entries.push(EngineStatusEntry {
             name: "clamav".to_string(),
-            status: EngineState::Unavailable,
-            version: None,
-            detail: Some(if self.clamav_enabled {
-                "ClamAV engine is not implemented in this build (Phase 2)".to_string()
+            status: if self.clamav_enabled {
+                clamav_probe.state
             } else {
-                "disabled by configuration".to_string()
-            }),
+                EngineState::Unavailable
+            },
+            version: if self.clamav_enabled {
+                clamav_probe.version.clone()
+            } else {
+                None
+            },
+            detail: if self.clamav_enabled {
+                clamav_probe.detail.clone()
+            } else {
+                Some("disabled by configuration".to_string())
+            },
             ruleset_digest: None,
             rule_count: None,
             configuration: json!({
                 "enabled": self.clamav_enabled,
                 "mode": self.clamav_mode,
                 "clamd_endpoint": self.clamav_endpoint,
+                "clamscan_path": config.engines.clamav.clamscan_path,
                 "timeout_seconds": self.clamav_timeout_seconds,
             }),
         });

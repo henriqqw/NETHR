@@ -54,8 +54,18 @@ The project has no release yet; the version follows SemVer when published.
   /files/{sha256}` only, API key read from an environment variable and never
   stored or printed, HTTPS required (loopback HTTP for tests), 256 KiB
   response cap, no redirects; `engines status` makes no network request.
+- External ClamAV engine (`[engines.clamav]`, enabled by default but only
+  selected in `auto` when available): `clamd` `PING`/`VERSION`/`INSTREAM` over
+  TCP or Unix socket and `clamscan` with the sample on stdin and fixed
+  arguments; 5 s probe, configured scan timeout, bounded responses, child kill
+  on timeout, endpoint validation, `--check-clamav` version discovery,
+  explicit/auto selection semantics, critical `clamav:<signature>` findings,
+  and ClamAV checks counted as detection-capable.
+- ClamAV tests: fake TCP and Unix `clamd` servers, fake `clamscan` scripts,
+  probe and selection behavior, and an optional real-EICAR test gated by
+  `NETHR_TEST_CLAMAV=1` (requires a local ClamAV; Docker not automated).
 - Test suite covering the CLI contract, engines, and the security matrix:
-  106 tests on Windows, 105 on Linux; results in `TESTING.md` §9.
+  121 tests on Windows, 124 on Linux; results in `TESTING.md` §9.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -81,10 +91,12 @@ The project has no release yet; the version follows SemVer when published.
   on Windows and Linux; the real EICAR match runs on Linux (Windows Defender
   blocks it on the development host). `cargo audit` reports no vulnerabilities
   and no warnings; `cargo deny check` passes without advisory ignores. The
-  first CI run on `main` passed (run 50880078395, 13m11s). Real ClamAV and a
-  real VirusTotal request are not verified.
-- ClamAV, ZIP, script heuristics, HTML, `rules update`, and MCP are not
-  implemented yet. ClamAV is reported as `unavailable` in this build.
+  first CI run on `main` passed (run 50880078395, 13m11s). ClamAV was verified
+  against fake protocol servers and a fake `clamscan`; a real ClamAV was not
+  installed, so the optional real test reported `SKIPPED:`. Real VirusTotal
+  requests are not verified.
+- ZIP, script heuristics, HTML, `rules update`, and MCP are not implemented
+  yet.
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
   now validates the crate license instead of ignoring it.

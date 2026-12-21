@@ -529,6 +529,16 @@ fn validate_config(config: &Config, path: &Path) -> Result<()> {
             json!({ "path": path.display().to_string(), "key": "engines.clamav.timeout_seconds" }),
         ));
     }
+    crate::engines::clamav::validate_endpoint(&clamav.clamd_endpoint).map_err(|reason| {
+        NethrError::config(
+            "invalid engines.clamav.clamd_endpoint",
+            json!({
+                "path": path.display().to_string(),
+                "value": clamav.clamd_endpoint,
+                "reason": reason,
+            }),
+        )
+    })?;
     let vt = &config.engines.virustotal;
     if vt.timeout_seconds == 0 {
         return Err(NethrError::config(

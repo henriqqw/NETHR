@@ -19,8 +19,9 @@ of divergence, the spec prevails and this file is updated.
      `auto`; it sends only the SHA-256 and API key to the configured
      `api_base_url`, never sample bytes, and has no upload or telemetry.
      `engines status` makes no network request and spends no API quota.
-  3. An operator-configured remote `clamd` endpoint (the sample is sent to the
-     chosen endpoint; documented in `engines status`/README).
+  3. An operator-configured remote `clamd` endpoint: `engines status` only
+     probes `PING`/`VERSION`; a scan streams the sample to the chosen endpoint
+     (documented in `engines status`/README).
   HashDB is local and offline and never opens the network.
 - **No sample upload.** No sample, hash, or report leaves the machine by
   default. A remote `clamd` endpoint sends the sample to the configured host;
@@ -31,6 +32,13 @@ of divergence, the spec prevails and this file is updated.
   it is never stored in configuration and never printed in status, logs, or
   errors. VirusTotal responses are limited to 256 KiB, parsed as untrusted
   JSON, and only integer analysis stats are rendered, never vendor strings.
+- **ClamAV handling.** `clamscan` is spawned without a shell with fixed
+  arguments and receives the sample on stdin; its path is never passed as an
+  argument. `clamd` streams the sample with INSTREAM. Protocol responses are
+  bounded (4 KiB; process stdout/stderr drained with a 64 KiB limit each), and
+  connection, probe, and process timeouts are enforced; process children are
+  killed on timeout. A remote `clamd` endpoint transmits sample bytes and its
+  transport security is the operator's responsibility (no implicit TLS).
 - **Limits active by default.** File size, analyzed bytes, batch, findings,
   strings, indicators, timeout, archive, rules, and HashDB
   (`LIM-001`..`LIM-013`). Excess is rejected or reported as a limitation; never
