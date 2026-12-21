@@ -1,0 +1,721 @@
+//! Synchronous analysis pipeline for a single file.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use chrono::{SecondsFormat, Utc};
+use md5::Md5;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_PE};
+use crate::analyze::{elf, indicators, pe, strings};
+use crate::config::{Config, EffectiveLimits, EngineId};
+use crate::domain::{
+    Analysis, AnalysisMetadata, CheckKind, CheckRun, CheckStatus, Coverage, EngineState, Finding,
+    Hashes, Limitation, Sample, TOOL_NAME, TOOL_VERSION, ToolInfo, Verdict,
+};
+use crate::engines::EngineRuntime;
+use crate::engines::yara::YARA_X_VERSION;
+use crate::error::{NethrError, Result};
+use crate::security::validate_input_path;
+use crate::verdict::compute_verdict;
+
+const READ_CHUNK: usize = 64 * 1024;
+
+pub struct PipelineContext<'a> {
+    pub config: &'a Config,
+    pub limits: EffectiveLimits,
+    pub engines: &'a EngineRuntime,
+}
+
+fn read_hashes(path: &Path, max_file_bytes: u64) -> Result<(Hashes, u64)> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(NethrError::not_found(path.display().to_string()));
+        }
+        Err(err) => {
+            return Err(NethrError::io_path(
+                "open",
+                path.display().to_string(),
+                &err,
+            ));
+        }
+    };
+    let mut sha256 = Sha256::new();
+    let mut sha1 = Sha1::new();
+    let mut md5 = Md5::new();
+    let mut buffer = vec![0u8; READ_CHUNK];
+    let mut total: u64 = 0;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| NethrError::io_path("read", path.display().to_string(), &err))?;
+        if read == 0 {
+            break;
+        }
+        total = total.saturating_add(read as u64);
+        if total > max_file_bytes {
+            return Err(NethrError::max_file_bytes(
+                path.display().to_string(),
+                max_file_bytes,
+                Some(total),
+            ));
+        }
+        sha256.update(&buffer[..read]);
+        sha1.update(&buffer[..read]);
+        md5.update(&buffer[..read]);
+    }
+    Ok((
+        Hashes {
+            sha256: hex::encode(sha256.finalize()),
+            sha1: hex::encode(sha1.finalize()),
+            md5: hex::encode(md5.finalize()),
+        },
+        total,
+    ))
+}
+
+fn read_analysis_bytes(
+    path: &Path,
+    size_bytes: u64,
+    max_analysis_bytes: u64,
+) -> Result<(Vec<u8>, bool)> {
+    let limit = size_bytes.min(max_analysis_bytes);
+    let truncated = size_bytes > max_analysis_bytes;
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(NethrError::not_found(path.display().to_string()));
+        }
+        Err(err) => {
+            return Err(NethrError::io_path(
+                "open",
+                path.display().to_string(),
+                &err,
+            ));
+        }
+    };
+    file.seek(SeekFrom::Start(0))
+        .map_err(|err| NethrError::io_path("seek", path.display().to_string(), &err))?;
+    let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
+    let mut buffer = Vec::with_capacity(limit_usize.min(1024 * 1024));
+    let mut reader = file.take(limit);
+    reader
+        .read_to_end(&mut buffer)
+        .map_err(|err| NethrError::io_path("read", path.display().to_string(), &err))?;
+    Ok((buffer, truncated))
+}
+
+fn elapsed_ms(start: Instant) -> u64 {
+    start.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
+}
+
+/// Analyzes one file. Never executes the sample.
+pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> {
+    validate_input_path(path)?;
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(NethrError::not_found(path.display().to_string()));
+        }
+        Err(err) => {
+            return Err(NethrError::io_path(
+                "stat",
+                path.display().to_string(),
+                &err,
+            ));
+        }
+    };
+    if !metadata.is_file() {
+        return Err(NethrError::not_a_file(
+            path.display().to_string(),
+            "path is not a regular file",
+        ));
+    }
+    if metadata.len() > ctx.limits.max_file_bytes {
+        return Err(NethrError::max_file_bytes(
+            path.display().to_string(),
+            ctx.limits.max_file_bytes,
+            Some(metadata.len()),
+        ));
+    }
+
+    let (hashes, size_bytes) = read_hashes(path, ctx.limits.max_file_bytes)?;
+    let (buffer, truncated) =
+        read_analysis_bytes(path, size_bytes, ctx.config.limits.max_analysis_bytes)?;
+
+    let mut limitations: Vec<Limitation> = Vec::new();
+    let mut checks: Vec<CheckRun> = Vec::new();
+    let mut findings: Vec<Finding> = Vec::new();
+    if truncated {
+        limitations.push(Limitation::new(
+            "ANALYSIS_BYTES_TRUNCATED",
+            format!(
+                "ANALYSIS_BYTES_TRUNCATED: content analyzers read at most {} of {} bytes (LIM-002)",
+                ctx.config.limits.max_analysis_bytes, size_bytes
+            ),
+        ));
+    }
+
+    let format = identify::identify(&buffer, path);
+
+    // Strings analyzer.
+    let strings_start = Instant::now();
+    let extracted_strings =
+        strings::extract_strings(&buffer, &ctx.config.strings, &mut limitations);
+    let strings_duration = elapsed_ms(strings_start);
+    checks.push(CheckRun::analyzer(
+        "strings",
+        CheckStatus::Ok,
+        strings_duration,
+        0,
+    ));
+    let mut metadata_out = AnalysisMetadata {
+        strings: extracted_strings.clone(),
+        pe: None,
+        elf: None,
+    };
+    let extracted_indicators = indicators::extract_indicators(
+        &extracted_strings,
+        ctx.config.limits.max_indicators,
+        ctx.config.limits.max_evidence_bytes,
+        &mut limitations,
+    );
+
+    // Format-specific analyzers.
+    if format.id == FORMAT_PE {
+        let start = Instant::now();
+        let result = pe::analyze_pe(&buffer);
+        let duration = elapsed_ms(start);
+        limitations.extend(result.limitations);
+        let count = result.findings.len() as u32;
+        findings.extend(result.findings);
+        metadata_out.pe = result.metadata;
+        checks.push(CheckRun {
+            kind: CheckKind::Analyzer,
+            name: "pe".to_string(),
+            status: result.status,
+            version: None,
+            detail: result.detail,
+            duration_ms: duration,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: count,
+        });
+    } else if format.id == FORMAT_ELF {
+        let start = Instant::now();
+        let result = elf::analyze_elf(&buffer);
+        let duration = elapsed_ms(start);
+        limitations.extend(result.limitations);
+        let count = result.findings.len() as u32;
+        findings.extend(result.findings);
+        metadata_out.elf = result.metadata;
+        checks.push(CheckRun {
+            kind: CheckKind::Analyzer,
+            name: "elf".to_string(),
+            status: result.status,
+            version: None,
+            detail: result.detail,
+            duration_ms: duration,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: count,
+        });
+    } else if !identify::has_phase1_analyzer(&format.id) {
+        let analyzer_name = if format.id.starts_with("script.") {
+            "script"
+        } else {
+            format.id.as_str()
+        };
+        limitations.push(Limitation::new(
+            "FORMAT_ANALYZER_UNAVAILABLE",
+            format!(
+                "FORMAT_ANALYZER_UNAVAILABLE: format-specific analyzer '{}' for format '{}' is not available in this build (Phase 2/4)",
+                analyzer_name, format.id
+            ),
+        ));
+        checks.push(CheckRun {
+            kind: CheckKind::Analyzer,
+            name: analyzer_name.to_string(),
+            status: CheckStatus::Unavailable,
+            version: None,
+            detail: Some(
+                "format-specific analyzer is not available in this build (Phase 2/4)".to_string(),
+            ),
+            duration_ms: 0,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: 0,
+        });
+    }
+
+    // YARA-X engine.
+    if ctx.engines.wants_yara() {
+        if let Some(rules) = &ctx.engines.yara.rules {
+            limitations.extend(ctx.engines.yara.limitations.iter().cloned());
+            let start = Instant::now();
+            let timeout = Duration::from_secs(ctx.config.limits.engine_timeout_seconds);
+            let result = crate::engines::yara::scan_file(
+                rules,
+                path,
+                timeout,
+                ctx.config.limits.max_evidence_bytes,
+            );
+            let duration = elapsed_ms(start);
+            match result {
+                Ok(engine_findings) => {
+                    let count = engine_findings.len() as u32;
+                    findings.extend(engine_findings);
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "yara-x".to_string(),
+                        status: CheckStatus::Ok,
+                        version: Some(YARA_X_VERSION.to_string()),
+                        detail: ctx.engines.yara.detail.clone(),
+                        duration_ms: duration,
+                        ruleset_digest: ctx.engines.yara.ruleset_digest.clone(),
+                        rule_count: Some(ctx.engines.yara.rule_count),
+                        findings_count: count,
+                    });
+                }
+                Err(crate::engines::yara::YaraScanError::Timeout) => {
+                    limitations.push(Limitation::new(
+                        "ENGINE_TIMEOUT",
+                        format!(
+                            "ENGINE_TIMEOUT: YARA-X scan exceeded {} seconds (LIM-008)",
+                            ctx.config.limits.engine_timeout_seconds
+                        ),
+                    ));
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "yara-x".to_string(),
+                        status: CheckStatus::Timeout,
+                        version: Some(YARA_X_VERSION.to_string()),
+                        detail: Some("scan timed out".to_string()),
+                        duration_ms: duration,
+                        ruleset_digest: ctx.engines.yara.ruleset_digest.clone(),
+                        rule_count: Some(ctx.engines.yara.rule_count),
+                        findings_count: 0,
+                    });
+                }
+                Err(crate::engines::yara::YaraScanError::Error(message)) => {
+                    limitations.push(Limitation::new(
+                        "ENGINE_ERROR",
+                        format!("ENGINE_ERROR: YARA-X failed: {message}"),
+                    ));
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "yara-x".to_string(),
+                        status: CheckStatus::Error,
+                        version: Some(YARA_X_VERSION.to_string()),
+                        detail: Some(message),
+                        duration_ms: duration,
+                        ruleset_digest: ctx.engines.yara.ruleset_digest.clone(),
+                        rule_count: Some(ctx.engines.yara.rule_count),
+                        findings_count: 0,
+                    });
+                }
+            }
+        } else {
+            let detail = ctx
+                .engines
+                .yara
+                .detail
+                .clone()
+                .unwrap_or_else(|| "unavailable".to_string());
+            match ctx.engines.yara.status {
+                EngineState::Unavailable => {
+                    limitations.push(Limitation::new(
+                        "ENGINE_UNAVAILABLE",
+                        format!("ENGINE_UNAVAILABLE: YARA-X unavailable: {detail}"),
+                    ));
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "yara-x".to_string(),
+                        status: CheckStatus::Unavailable,
+                        version: Some(YARA_X_VERSION.to_string()),
+                        detail: Some(detail),
+                        duration_ms: 0,
+                        ruleset_digest: None,
+                        rule_count: Some(0),
+                        findings_count: 0,
+                    });
+                }
+                EngineState::Error => {
+                    let mut had_rule_limitation = false;
+                    for limitation in &ctx.engines.yara.limitations {
+                        if limitation.code.starts_with("RULES_") {
+                            had_rule_limitation = true;
+                        }
+                        limitations.push(limitation.clone());
+                    }
+                    if !had_rule_limitation {
+                        limitations.push(Limitation::new(
+                            "ENGINE_ERROR",
+                            format!("ENGINE_ERROR: YARA-X failed: {detail}"),
+                        ));
+                    }
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "yara-x".to_string(),
+                        status: CheckStatus::Error,
+                        version: Some(YARA_X_VERSION.to_string()),
+                        detail: Some(detail),
+                        duration_ms: 0,
+                        ruleset_digest: None,
+                        rule_count: Some(0),
+                        findings_count: 0,
+                    });
+                }
+                _ => {
+                    let mut had_rule_limitation = false;
+                    for limitation in &ctx.engines.yara.limitations {
+                        if limitation.code.starts_with("RULES_") {
+                            had_rule_limitation = true;
+                        }
+                        limitations.push(limitation.clone());
+                    }
+                    if !had_rule_limitation {
+                        limitations.push(Limitation::new(
+                            "RULES_EMPTY",
+                            "RULES_EMPTY: no YARA rules loaded",
+                        ));
+                    }
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "yara-x".to_string(),
+                        status: CheckStatus::Skipped,
+                        version: Some(YARA_X_VERSION.to_string()),
+                        detail: Some(detail),
+                        duration_ms: 0,
+                        ruleset_digest: None,
+                        rule_count: Some(0),
+                        findings_count: 0,
+                    });
+                }
+            }
+        }
+    } else if ctx.engines.is_auto() && ctx.engines.yara_enabled {
+        // Enabled in auto without usable rules: skipped without limitation.
+        checks.push(CheckRun {
+            kind: CheckKind::Engine,
+            name: "yara-x".to_string(),
+            status: CheckStatus::Skipped,
+            version: Some(YARA_X_VERSION.to_string()),
+            detail: Some(
+                ctx.engines
+                    .yara
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "no rules loaded".to_string()),
+            ),
+            duration_ms: 0,
+            ruleset_digest: None,
+            rule_count: Some(0),
+            findings_count: 0,
+        });
+    }
+
+    // ClamAV is implemented in Phase 2; an explicit request is reported as unavailable.
+    if ctx.engines.explicit_contains(EngineId::Clamav) {
+        let detail = if ctx.engines.clamav_enabled {
+            "ClamAV engine is not implemented in this build (Phase 2)".to_string()
+        } else {
+            "disabled by configuration".to_string()
+        };
+        limitations.push(Limitation::new(
+            "ENGINE_UNAVAILABLE",
+            format!("ENGINE_UNAVAILABLE: clamav unavailable: {detail}"),
+        ));
+        checks.push(CheckRun {
+            kind: CheckKind::Engine,
+            name: "clamav".to_string(),
+            status: CheckStatus::Unavailable,
+            version: None,
+            detail: Some(detail),
+            duration_ms: 0,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: 0,
+        });
+    } else if ctx.engines.is_auto() && ctx.engines.clamav_enabled {
+        // Enabled in auto but not implemented in this build: recorded as
+        // unavailable without making coverage incomplete.
+        checks.push(CheckRun {
+            kind: CheckKind::Engine,
+            name: "clamav".to_string(),
+            status: CheckStatus::Unavailable,
+            version: None,
+            detail: Some("ClamAV engine is not implemented in this build (Phase 2)".to_string()),
+            duration_ms: 0,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: 0,
+        });
+    }
+
+    // HashDB engine.
+    if ctx.engines.wants_hashdb() {
+        if ctx.engines.hashdb.hashes.is_some() {
+            limitations.extend(ctx.engines.hashdb.limitations.iter().cloned());
+            let matched =
+                crate::engines::hashdb::match_finding(&ctx.engines.hashdb, &hashes.sha256);
+            let count = u32::from(matched.is_some());
+            findings.extend(matched);
+            checks.push(CheckRun {
+                kind: CheckKind::Engine,
+                name: "hashdb".to_string(),
+                status: CheckStatus::Ok,
+                version: None,
+                detail: ctx.engines.hashdb.detail.clone(),
+                duration_ms: 0,
+                ruleset_digest: ctx.engines.hashdb.ruleset_digest.clone(),
+                rule_count: Some(ctx.engines.hashdb.rule_count),
+                findings_count: count,
+            });
+        } else if ctx.engines.hashdb.status == EngineState::Unavailable {
+            let detail = ctx
+                .engines
+                .hashdb
+                .detail
+                .clone()
+                .unwrap_or_else(|| "unavailable".to_string());
+            limitations.push(Limitation::new(
+                "ENGINE_UNAVAILABLE",
+                format!("ENGINE_UNAVAILABLE: hashdb unavailable: {detail}"),
+            ));
+            checks.push(CheckRun {
+                kind: CheckKind::Engine,
+                name: "hashdb".to_string(),
+                status: CheckStatus::Unavailable,
+                version: None,
+                detail: Some(detail),
+                duration_ms: 0,
+                ruleset_digest: None,
+                rule_count: None,
+                findings_count: 0,
+            });
+        } else {
+            let detail = ctx
+                .engines
+                .hashdb
+                .detail
+                .clone()
+                .unwrap_or_else(|| "hash database error".to_string());
+            let mut had_limitation = false;
+            for limitation in &ctx.engines.hashdb.limitations {
+                if limitation.code == "HASHDB_LIMIT" || limitation.code == "ENGINE_ERROR" {
+                    had_limitation = true;
+                }
+                limitations.push(limitation.clone());
+            }
+            if !had_limitation {
+                limitations.push(Limitation::new(
+                    "ENGINE_ERROR",
+                    format!("ENGINE_ERROR: hashdb: {detail}"),
+                ));
+            }
+            checks.push(CheckRun {
+                kind: CheckKind::Engine,
+                name: "hashdb".to_string(),
+                status: CheckStatus::Error,
+                version: None,
+                detail: Some(detail),
+                duration_ms: 0,
+                ruleset_digest: None,
+                rule_count: None,
+                findings_count: 0,
+            });
+        }
+    }
+
+    // VirusTotal engine (hash-only lookup; network is used only here).
+    if ctx.engines.wants_virustotal() {
+        let vt = &ctx.engines.virustotal;
+        let explicit = ctx.engines.explicit_contains(EngineId::Virustotal);
+        if vt.is_ready() {
+            let start = Instant::now();
+            let result = crate::engines::virustotal::lookup(vt, &hashes.sha256);
+            let duration = elapsed_ms(start);
+            match result {
+                Ok(crate::engines::virustotal::LookupResult::NotFound) => {
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "virustotal".to_string(),
+                        status: CheckStatus::Ok,
+                        version: None,
+                        detail: Some("no record for SHA-256".to_string()),
+                        duration_ms: duration,
+                        ruleset_digest: None,
+                        rule_count: None,
+                        findings_count: 0,
+                    });
+                }
+                Ok(crate::engines::virustotal::LookupResult::Stats(stats)) => {
+                    let matched = crate::engines::virustotal::finding_from_stats(
+                        stats,
+                        &hashes.sha256,
+                        ctx.config.limits.max_evidence_bytes,
+                    );
+                    let count = u32::from(matched.is_some());
+                    findings.extend(matched);
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "virustotal".to_string(),
+                        status: CheckStatus::Ok,
+                        version: None,
+                        detail: None,
+                        duration_ms: duration,
+                        ruleset_digest: None,
+                        rule_count: None,
+                        findings_count: count,
+                    });
+                }
+                Err(crate::engines::virustotal::VtError::Timeout) => {
+                    limitations.push(Limitation::new(
+                        "ENGINE_TIMEOUT",
+                        format!(
+                            "ENGINE_TIMEOUT: VirusTotal lookup exceeded {} seconds",
+                            ctx.config.engines.virustotal.timeout_seconds
+                        ),
+                    ));
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "virustotal".to_string(),
+                        status: CheckStatus::Timeout,
+                        version: None,
+                        detail: Some("lookup timed out".to_string()),
+                        duration_ms: duration,
+                        ruleset_digest: None,
+                        rule_count: None,
+                        findings_count: 0,
+                    });
+                }
+                Err(crate::engines::virustotal::VtError::Error(message)) => {
+                    limitations.push(Limitation::new(
+                        "ENGINE_ERROR",
+                        format!("ENGINE_ERROR: VirusTotal: {message}"),
+                    ));
+                    checks.push(CheckRun {
+                        kind: CheckKind::Engine,
+                        name: "virustotal".to_string(),
+                        status: CheckStatus::Error,
+                        version: None,
+                        detail: Some(message),
+                        duration_ms: duration,
+                        ruleset_digest: None,
+                        rule_count: None,
+                        findings_count: 0,
+                    });
+                }
+            }
+        } else if explicit {
+            let detail = vt.detail().unwrap_or("unavailable").to_string();
+            limitations.push(Limitation::new(
+                "ENGINE_UNAVAILABLE",
+                format!("ENGINE_UNAVAILABLE: virustotal unavailable: {detail}"),
+            ));
+            checks.push(CheckRun {
+                kind: CheckKind::Engine,
+                name: "virustotal".to_string(),
+                status: CheckStatus::Unavailable,
+                version: None,
+                detail: Some(detail),
+                duration_ms: 0,
+                ruleset_digest: None,
+                rule_count: None,
+                findings_count: 0,
+            });
+        } else if ctx.engines.is_auto() && vt.enabled() {
+            // Enabled in auto but unavailable (for example missing API key):
+            // recorded as unavailable without making coverage incomplete.
+            checks.push(CheckRun {
+                kind: CheckKind::Engine,
+                name: "virustotal".to_string(),
+                status: CheckStatus::Unavailable,
+                version: None,
+                detail: Some(vt.detail().unwrap_or("unavailable").to_string()),
+                duration_ms: 0,
+                ruleset_digest: None,
+                rule_count: None,
+                findings_count: 0,
+            });
+        }
+    }
+
+    // Consolidate findings: sort, dedupe by finding_key, enforce LIM-004.
+    Finding::sort_findings(&mut findings);
+    let mut unique: Vec<Finding> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for finding in findings {
+        if let Some(&i) = index.get(&finding.finding_key) {
+            let existing = &mut unique[i];
+            if existing.severity == finding.severity && existing.source.kind != finding.source.kind
+            {
+                existing.confidence = existing.confidence.bump();
+            }
+        } else {
+            index.insert(finding.finding_key.clone(), unique.len());
+            unique.push(finding);
+        }
+    }
+    let max_findings = ctx.config.limits.max_findings_per_analysis;
+    if unique.len() > max_findings {
+        unique.truncate(max_findings);
+        limitations.push(Limitation::new(
+            "FINDINGS_TRUNCATED",
+            format!("FINDINGS_TRUNCATED: findings limited to {max_findings} (LIM-004)"),
+        ));
+    }
+    let findings = unique;
+
+    let auto = ctx.engines.is_auto();
+    let complete = limitations.is_empty()
+        && checks.iter().all(|check| {
+            check.status == CheckStatus::Ok
+                || (auto
+                    && check.kind == CheckKind::Engine
+                    && matches!(
+                        check.status,
+                        CheckStatus::Unavailable | CheckStatus::Skipped
+                    ))
+        });
+    let coverage = Coverage {
+        complete,
+        limitations,
+        checks,
+    };
+    let verdict: Verdict = compute_verdict(&findings, &coverage);
+
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let analysis = Analysis {
+        analysis_id: Uuid::now_v7().to_string(),
+        created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        tool: ToolInfo {
+            name: TOOL_NAME.to_string(),
+            version: TOOL_VERSION.to_string(),
+        },
+        sample: Sample {
+            input_path: path.display().to_string(),
+            file_name,
+            size_bytes,
+            format,
+            hashes,
+        },
+        metadata: metadata_out,
+        verdict,
+        findings,
+        indicators: extracted_indicators,
+        coverage,
+    };
+    Ok(analysis)
+}

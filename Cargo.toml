@@ -1,0 +1,35 @@
+[package]
+name = "nethr"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Independent static malware analysis engine with a JSON-first CLI"
+repository = "https://github.com/henriqqw/NETHR"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
+clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
+directories = "6.0.0"
+goblin = "0.10.7"
+hex = "0.4.3"
+infer = "0.22.0"
+md-5 = "0.11.0"
+regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+ureq = "3.6.0"
+uuid = { version = "1.29.3", features = ["v7"] }
+yara-x = "1.25.0"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+tempfile = "3.27.0"
