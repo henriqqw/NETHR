@@ -12,9 +12,10 @@ The project has no release yet; the version follows SemVer when published.
 - Normative specifications in `specs/`: scope/requirements, pipeline and
   verdict, CLI/JSON/exit-code contract, engines and rules, persistence and
   reports, MCP, and security/limits.
-- ADRs 0001–0012 (modular monolith, static first, YARA-X, external ClamAV,
+- ADRs 0001–0013 (modular monolith, static first, YARA-X, external ClamAV,
   Rust parsers/deferred LIEF, SQLite, JSON-first, verdict, MCP/rmcp, compressed
-  files, configuration/paths, mandatory HashDB and VirusTotal lookup).
+  files, configuration/paths, mandatory HashDB and VirusTotal lookup, and
+  `time`/YARA-X committed proto code).
 - Project documentation: `README.md`, `ARCHITECTURE.md`, `TECH_STACK.md`,
   `ROADMAP.md`, `TESTING.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`.
 - English translation of all repository documentation.
@@ -54,7 +55,7 @@ The project has no release yet; the version follows SemVer when published.
   stored or printed, HTTPS required (loopback HTTP for tests), 256 KiB
   response cap, no redirects; `engines status` makes no network request.
 - Test suite covering the CLI contract, engines, and the security matrix:
-  105 tests on Windows, 104 on Linux; results in `TESTING.md` §9.
+  106 tests on Windows, 105 on Linux; results in `TESTING.md` §9.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -66,14 +67,24 @@ The project has no release yet; the version follows SemVer when published.
   blocks the EICAR file now prints `SKIPPED:` instead of silently passing
   through a fallback rule, and fails when `NETHR_REQUIRE_EICAR` is set. The
   EICAR string is no longer stored verbatim in any Rust source file.
+- Dependency cleanup (ADR-0013): `chrono` 0.4.46 (unmaintained,
+  RUSTSEC-2026-0543) was replaced by `time` 0.3.55 (`std` only) with explicit
+  RFC 3339 millisecond formatting. `yara-x` now disables `generate-proto-code`
+  and uses its committed generated proto code while keeping all functional
+  modules; `chrono`, `yara-x-proto`, `protobuf-codegen`, and
+  `protobuf-parse` left the lockfile (373 to 354 packages). The
+  RUSTSEC-2026-0543 ignore was removed from `deny.toml`.
 
 ### Notes
 
 - No release or published binary exists. Phase 1 exit criteria are verified
   on Windows and Linux; the real EICAR match runs on Linux (Windows Defender
-  blocks it on the development host). `cargo audit` reports no
-  vulnerabilities; `chrono` is flagged unmaintained (RUSTSEC-2026-0543).
-  Real ClamAV and a real VirusTotal request are not verified.
+  blocks it on the development host). `cargo audit` reports no vulnerabilities
+  and no warnings; `cargo deny check` passes without advisory ignores. The
+  first CI run on `main` passed (run 50880078395, 13m11s). Real ClamAV and a
+  real VirusTotal request are not verified.
 - ClamAV, ZIP, script heuristics, HTML, `rules update`, and MCP are not
   implemented yet. ClamAV is reported as `unavailable` in this build.
-- Project license still to be defined (recommendation: `MIT OR Apache-2.0`).
+- Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
+  `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
+  now validates the crate license instead of ignoring it.

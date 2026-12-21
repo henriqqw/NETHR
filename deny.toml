@@ -7,12 +7,6 @@ all-features = false
 # Vulnerabilities always fail. Unmaintained crates are reported as warnings
 # and reviewed in TECH_STACK.md rather than blocking the build.
 unmaintained = "workspace"
-ignore = [
-    # chrono 0.4.46 is flagged unmaintained with no fixed release (checked
-    # 2026-12-21). It has no known vulnerability; replacing it (e.g. with
-    # `time`) is tracked in TECH_STACK.md §8. Remove this entry once replaced.
-    { id = "RUSTSEC-2026-0543", reason = "unmaintained only; replacement tracked in TECH_STACK.md" },
-]
 
 [licenses]
 # Permissive licenses only; the project never links GPL code (ADR-0004).
@@ -42,8 +36,8 @@ exceptions = [
 ]
 
 [licenses.private]
-# `nethr` is `publish = false` and its license is not decided yet.
-ignore = true
+# `nethr` is `publish = false`, but its declared license must still pass.
+ignore = false
 
 [bans]
 multiple-versions = "warn"

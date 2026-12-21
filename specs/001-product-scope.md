@@ -185,7 +185,8 @@ Assumptions:
 
 Open decisions (resolve before or during Phase 1, without blocking the spec):
 
-1. Project and contributors license (recommendation: `MIT OR Apache-2.0`).
+1. Project and contributors license — **resolved 2026-12-21:** `MIT OR
+   Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`).
 2. History retention policy (initial default: no automatic purge).
 3. Support for removing/purging analyses (future command `history purge`).
 4. Release signing and binary distribution.

@@ -1,7 +1,7 @@
 # NETHR — Testing strategy and execution
 
 > Status as of 2026-12-21: **Phase 1, HashDB, and VirusTotal are implemented
-> and tested on Windows (105 tests) and Linux (104 tests, including the real
+> and tested on Windows (106 tests) and Linux (105 tests, including the real
 > EICAR match)**. Sections 1–8 define
 > the strategy; §9 records the results actually obtained, with their
 > limitations. Rows marked Phase 2/3 below are not implemented yet.
@@ -191,6 +191,34 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-21 — Dependency cleanup (ADR-0013: `time` + YARA-X committed proto code)
+
+Code: `chrono` 0.4.46 replaced by `time` 0.3.55 (`std` only) with explicit
+RFC 3339 millisecond formatting; `yara-x` now uses
+`default-features = false` with `constant-folding`, `default-modules`,
+`exact-atoms`, and `fast-regexp` (no `generate-proto-code`). `chrono`,
+`yara-x-proto`, `protobuf-codegen`, and `protobuf-parse` left the lockfile
+(373 to 354 packages).
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **106 passed**, 0 failed (45 unit + 61 integration) | **105 passed**, 0 failed (44 unit + 61 integration) |
+| EICAR end-to-end match | **not run**: Defender blocks the file; `SKIPPED:` | **run and passed** |
+| `cargo build --release --locked` | exit 0; 81.3 s incremental; `nethr.exe` 32,440,832 bytes | not rerun after this change |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo audit` 0.23.0 | **exit 0**: no vulnerabilities, no warnings (354 packages) | — |
+| `cargo deny check` 0.22.3 | **exit 0**: advisories, bans, licenses, sources ok; no advisory ignore | — |
+
+CI first run on `main` (`docs: record Phase 1 closure on Windows and Linux`)
+passed in 13m11s (run 50880078395), covering Windows and Linux fmt, clippy,
+tests, release build, MSRV 1.95, and `cargo deny check`.
+
+Limitations: real ClamAV, real VirusTotal, MCP, HTML, ZIP, script heuristics,
+and `rules update` are still not implemented/verified; the Windows EICAR match
+remains blocked by Defender locally and runs on Linux.
 
 ### 2026-12-21 — Phase 1 closure (Windows + Linux)
 

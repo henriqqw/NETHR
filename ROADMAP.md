@@ -20,8 +20,9 @@ Deliverables:
   `TESTING.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `README.md`,
   `AGENTS.md`.
 
-Exit criterion: review/approval by Zyon of the open decisions (license,
-retention) and the specs. No production code line.
+Exit criterion: review/approval by Zyon of the open decisions (license
+resolved 2026-12-21 as `MIT OR Apache-2.0`; retention pending) and the specs.
+No production code line.
 
 ## Gate G0 — Stack compilation spike · S · completed
 
@@ -85,12 +86,20 @@ deliverables above are implemented, and every `specs/001` §11 item is verified:
 - Items 2 and 4–8: covered by `tests/cli_contract.rs`,
   `tests/security_matrix.rs`, `tests/engines_*.rs`, and unit tests; item 9 by
   this documentation sync.
-- Supply chain: `cargo audit` reports no vulnerabilities (one unmaintained
-  warning for `chrono`); `cargo deny check` passes with `deny.toml`.
+- Supply chain: at closure, `cargo audit` reported no vulnerabilities with one
+  unmaintained warning for `chrono` (RUSTSEC-2026-0543), and `cargo deny check`
+  passed with `deny.toml`.
 - CI (`.github/workflows/ci.yml`) runs the same checks on Windows and Linux.
+  First run on `main` passed (run 50880078395, 13m11s).
 
-Open follow-ups that do not block Phase 1: evaluate replacing `chrono`
-(RUSTSEC-2026-0543), and define the project license.
+Post-closure dependency cleanup (ADR-0013): `chrono` was replaced by `time`,
+and `yara-x` now uses its committed generated proto code
+(`generate-proto-code` disabled, all functional modules kept). The lockfile
+dropped from 373 to 354 packages; `cargo audit` and `cargo deny check` pass with
+no advisory ignore. Verified on Windows (106 tests, release build) and Linux
+(105 tests, MSRV 1.95 check); details in `TESTING.md` §9.
+
+The project license is resolved as `MIT OR Apache-2.0` (2026-12-21).
 
 ## Phase 2 — External engines, rules, and compressed files · M · partially delivered
 

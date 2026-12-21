@@ -6,10 +6,10 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use chrono::{SecondsFormat, Utc};
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_PE};
@@ -699,7 +699,7 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         .unwrap_or_default();
     let analysis = Analysis {
         analysis_id: Uuid::now_v7().to_string(),
-        created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        created_at: format_utc_millis(OffsetDateTime::now_utc()),
         tool: ToolInfo {
             name: TOOL_NAME.to_string(),
             version: TOOL_VERSION.to_string(),
@@ -718,4 +718,37 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         coverage,
     };
     Ok(analysis)
+}
+
+fn format_utc_millis(now: OffsetDateTime) -> String {
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second(),
+        now.millisecond()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::Month;
+
+    #[test]
+    fn utc_timestamp_uses_rfc3339_with_milliseconds() {
+        let dt = time::Date::from_calendar_date(2026, Month::December, 21)
+            .unwrap()
+            .with_hms_milli(19, 24, 57, 123)
+            .unwrap()
+            .assume_utc();
+        assert_eq!(format_utc_millis(dt), "2026-12-21T19:24:57.123Z");
+        assert_eq!(
+            format_utc_millis(OffsetDateTime::UNIX_EPOCH),
+            "1970-01-01T00:00:00.000Z"
+        );
+    }
 }

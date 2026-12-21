@@ -1,11 +1,12 @@
 # NETHR — Technology stack
 
 > Versions resolved from crates.io on **2026-12-21** and recorded in
-> `Cargo.lock` (373 packages in the current lockfile; 391 at Gate G0). **Gate
-> G0 passed** (release build 308.6 s, YARA-X + bundled SQLite smoke tests; see
-> `docs/RESEARCH.md` §7) and the full Phase 1 + HashDB + VirusTotal build is
-> compiled and tested (§8). Versions in `Cargo.toml` are exact requirements
-> resolved by Cargo; divergence from this file requires updating it.
+> `Cargo.lock` (354 packages in the current lockfile; 373 at Phase 1 closure;
+> 391 at Gate G0). **Gate G0 passed** (release build 308.6 s, YARA-X + bundled
+> SQLite smoke tests; see `docs/RESEARCH.md` §7) and the full Phase 1 + HashDB
+> + VirusTotal build is compiled and tested (§8). Versions in `Cargo.toml` are
+> exact requirements resolved by Cargo; divergence from this file requires
+> updating it.
 
 ## 1. Language and toolchain
 
@@ -32,7 +33,7 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `serde` | 1.0.230 | MIT/Apache-2.0 | 1 | Serializable models; single source for JSON contracts |
 | `serde_json` | 1.0.157 | MIT/Apache-2.0 | 1 | JSON output and engine response parsing |
 | `rusqlite` | 0.44.0 (`bundled`) | MIT | 1 | Bundled SQLite with no system dependency (ADR-0006) |
-| `yara-x` | 1.25.0 (default features) | BSD-3-Clause | 1 | In-process signature engine (ADR-0003). Pulls in transitive `wasmtime` 48.x |
+| `yara-x` | 1.25.0 (`default-features = false`: `constant-folding`, `default-modules`, `exact-atoms`, `fast-regexp`) | BSD-3-Clause | 1 | In-process signature engine (ADR-0003, amended by ADR-0013). Uses committed generated proto code; pulls in transitive `wasmtime` 48.x |
 | `goblin` | 0.10.7 | MIT | 1 | PE/ELF/Mach-O parsing in pure Rust (ADR-0005) |
 | `infer` | 0.22.0 | MIT | 1 | MIME estimation for uninterpreted formats; detection of analyzed formats is custom |
 | `sha2` | 0.11.3 | MIT/Apache-2.0 | 1 | Streaming SHA-256 |
@@ -43,7 +44,7 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `thiserror` | 2.0.21 | MIT/Apache-2.0 | 1 | Typed errors in the core; no `anyhow` in the library |
 | `tracing` | 0.1.45 | MIT | 1 | Structured logging to stderr |
 | `tracing-subscriber` | 0.3.24 | MIT | 1 | Log formatting/filtering |
-| `chrono` | 0.4.46 | MIT/Apache-2.0 | 1 | RFC 3339 UTC timestamps; already transitive via rmcp |
+| `time` | 0.3.55 (feature `std`) | MIT/Apache-2.0 | 1 | RFC 3339 UTC millisecond timestamps (ADR-0013); already transitive via `yara-x`/`x509-parser`; MSRV 1.88 |
 | `uuid` | 1.29.3 (feature `v7`) | Apache-2.0/MIT | 1 | Time-sortable `analysis_id` |
 | `toml` | 1.2.3 | MIT/Apache-2.0 | 1 | TOML configuration (ADR-0011) |
 | `directories` | 6.0.0 | MIT/Apache-2.0 | 1 | Per-platform local data directory |
@@ -55,14 +56,17 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 
 Notes:
 
-- `yara-x` 1.25.0 requires Rust 1.95. The build uses pure-Rust code generation
-  (`generate-proto-code` → `protobuf-codegen`/`protobuf-parse`); it does not
-  require the `protoc` binary (confirmed by Gate G0). The transitive dependency
-  `wasmtime` 48.0.12 (resolved in `Cargo.lock`, not optional on non-WASM
-  targets) is the main item to monitor for security and build size; see
-  ADR-0003.
-- `chrono` is used instead of `time` to avoid duplicating date libraries, since
-  `rmcp` brings `chrono` by default.
+- `yara-x` 1.25.0 requires Rust 1.95. Per ADR-0013, `generate-proto-code` is
+  disabled and the committed generated proto code is used; the functional
+  module features stay enabled. This drops `yara-x-proto`,
+  `protobuf-codegen`, `protobuf-parse`, and `chrono` from the build graph.
+  `protoc` is still not required (confirmed by Gate G0). The transitive
+  dependency `wasmtime` 48.0.12 (resolved in `Cargo.lock`, not optional on
+  non-WASM targets) is the main item to monitor for security and build size;
+  see ADR-0003.
+- `time` replaces `chrono` for the single `created_at` format (ADR-0013):
+  `chrono` 0.4.46 was flagged unmaintained (RUSTSEC-2026-0543), while `time`
+  0.3.55 was already in the tree and supports the 1.95 MSRV.
 - `tokio` does not enter the pipeline; the core remains synchronous.
 - `regex` is used with static patterns and bounded input; never with
   user-supplied regex in v0.1.
@@ -114,8 +118,10 @@ External verification tools (not crate dependencies):
   data via `ureq`).
 - ClamAV (GPL-2.0) remains an external process; the project does not distribute
   or link GPL code.
-- The project license is still open (recommendation: `MIT OR Apache-2.0`).
-  Defined before Phase 1, with a corresponding `LICENSE` file.
+- The project license is **MIT OR Apache-2.0** (adopted 2026-12-21; see
+  `LICENSE-MIT` and `LICENSE-APACHE`). The crate declares the SPDX expression
+  in `Cargo.toml`, and `cargo deny check` validates it (the private-crate
+  license ignore was removed).
 
 ## 6. Build requirements
 
@@ -144,13 +150,14 @@ External verification tools (not crate dependencies):
 | Rust 1.98.0 and MSVC present | Yes (`rustc --version`, `cl.exe` located) |
 | Gate G0 release build of all Phase 1 dependencies | **Passed** on 2026-12-21: exit 0, 308.6 s, 391 packages in `Cargo.lock`, no `protoc`/`clang` |
 | Gate G0 YARA-X + bundled SQLite smoke tests | **Passed**: 2 tests, 0 failures (`cargo test --test gate_g0 --locked`) |
-| Feature consistency of `yara-x` at compile time | Confirmed by Gate G0 (default features, in-process compile/scan/timeout API present) |
+| Feature consistency of `yara-x` at compile time | Confirmed by Gate G0 and the full test suite: `constant-folding`, `default-modules`, `exact-atoms`, `fast-regexp`, without `generate-proto-code` (in-process compile/scan/timeout API present) |
 | Integration tests with real ClamAV | Not run (ClamAV not installed; Docker available) — Phase 2 |
 | Full build with `ureq` (VirusTotal) and the HashDB/VirusTotal engines | **Passed** on 2026-12-21: `cargo build --release --locked` exit 0 (148.8 s incremental after Gate G0; binary 32,455,680 bytes) |
 | fmt / clippy / tests on the full build | **Passed**: `cargo fmt --check`, `cargo clippy --all-targets --locked -D warnings`, `cargo test --workspace --locked` with 104 passed, 0 failed (`TESTING.md` §9). VirusTotal behavior verified only against a loopback fake server |
 | Linux build and tests | **Passed** on 2026-12-21 in WSL2 Ubuntu 26.04 (kernel 6.18), Rust 1.98.0: fmt and clippy exit 0; `cargo test --workspace --locked` 103 passed, 0 failed (one Windows-only unit test is not compiled on Linux); `cargo build --release --locked` exit 0, 283 s cold, binary 47,949,392 bytes |
 | MSRV 1.95 | **Passed** on 2026-12-21: `cargo +1.95.0 check --workspace --all-targets --locked` exit 0 on Linux |
-| `cargo audit` (0.23.0) | **No vulnerabilities**, exit 0. One warning: `chrono` 0.4.46 unmaintained (RUSTSEC-2026-0543), no fixed release. Follow-up: evaluate replacing `chrono` with `time`; the reason for choosing `chrono` (shared with `rmcp`) does not apply until Phase 3 |
-| `cargo deny check` (0.22.3) | **Passed** (advisories, bans, licenses, sources ok) with `deny.toml`; RUSTSEC-2026-0543 is ignored there with a documented reason; 19 duplicate-version warnings (transitive, e.g. `hashbrown`, `windows-sys`, `syn`) |
+| `cargo audit` (0.23.0) | **Passed**, exit 0: no vulnerabilities and no warnings after ADR-0013 (354 packages; `chrono` and `yara-x-proto` removed). Phase 1 closure had one unmaintained warning for `chrono` (RUSTSEC-2026-0543) |
+| `cargo deny check` (0.22.3) | **Passed** (advisories, bans, licenses, sources ok) with `deny.toml`; no advisory ignore after ADR-0013; transitive duplicate-version warnings remain (non-failing) |
+| Dependency cleanup (ADR-0013) | **Passed** on 2026-12-21: Windows and Linux fmt/clippy exit 0; Windows `cargo test --workspace --locked` 106 passed, Linux 105 passed (one Windows-only test); Windows release build exit 0 (81.3 s incremental, binary 32,440,832 bytes); Linux MSRV 1.95 `cargo check --workspace --all-targets --locked` exit 0; `cargo audit` and `cargo deny check` exit 0 |
 | CI | `.github/workflows/ci.yml`: Windows + Linux fmt/clippy/test/release build, MSRV 1.95 `cargo check`, and `cargo-deny`; first run happens on push |
 | `rmcp` / `tokio` compile and behavior | Not run — Phase 3 (not in `Cargo.toml` yet) |

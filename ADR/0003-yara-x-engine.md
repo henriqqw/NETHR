@@ -12,7 +12,11 @@ or invoking a `yr`/`yara` binary.
 ## Decision
 
 - Use the official `yara-x` crate **1.25.0** (BSD-3-Clause, MSRV 1.95) in
-  process, with default features.
+  process. Feature selection was amended by ADR-0013: `default-features =
+  false` with the functional features `constant-folding`, `default-modules`,
+  `exact-atoms`, and `fast-regexp`; `generate-proto-code` is disabled so the
+  committed generated proto code is used and no `chrono` build dependency is
+  pulled.
 - The version is pinned in `Cargo.lock` and declared in `TECH_STACK.md`. The
   project MSRV is 1.95 because of this dependency.
 - Rules are compiled in-process; errors are reported per file; scanning uses

@@ -102,7 +102,7 @@ cargo build --release --locked
 
 ## 7. License and contributions
 
-The project license will be defined before Phase 1 (recommendation:
-`MIT OR Apache-2.0`). Contributions will be accepted under the adopted license;
-the `LICENSE` file and the corresponding README section will be added together.
-Do not include third-party code without a compatible license and attribution.
+NETHR is dual-licensed under `MIT OR Apache-2.0` (see `LICENSE-MIT` and
+`LICENSE-APACHE`). Contributions are accepted under the same dual license
+unless explicitly stated otherwise. Do not include third-party code without a
+compatible license and attribution.

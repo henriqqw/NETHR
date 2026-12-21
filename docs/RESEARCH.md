@@ -235,3 +235,9 @@ match, MSRV, audit, and deny were closed in §9.
   CDLA-Permissive-2.0 (`webpki-roots`) as crate-scoped exceptions
   (`TECH_STACK.md` §5).
 - Full results: `TESTING.md` §9.
+- **Post-closure cleanup (ADR-0013):** `chrono` was replaced by `time` and
+  `yara-x` now uses committed generated proto code, removing `chrono`,
+  `yara-x-proto`, and the protobuf build codegen from the lockfile (373 to 354
+  packages). `cargo audit` and `cargo deny check` now pass with no advisory
+  ignore; Windows 106 tests, Linux 105 tests, and MSRV 1.95 check pass. The
+  first CI run on `main` passed (run 50880078395, 13m11s).

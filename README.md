@@ -8,11 +8,12 @@ JSON and planned MCP integration.
 > **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
 > VirusTotal engines (ADR-0012) are implemented ahead of the rest of Phase 2.**
 > No release has been published. Validated with Rust 1.98.0 on Windows 10
-> x86_64 (105 tests) and Linux x86_64 (104 tests, including the real EICAR
+> x86_64 (106 tests) and Linux x86_64 (105 tests, including the real EICAR
 > match): fmt, clippy `-D warnings`, `cargo test --locked`, and
 > `cargo build --release --locked` all pass; MSRV 1.95 checks;
-> `cargo audit` reports no vulnerabilities and `cargo deny` passes. CI runs on
-> Windows and Linux. Details in [TESTING.md](TESTING.md) §9. ClamAV, ZIP,
+> `cargo audit` reports no vulnerabilities or warnings and `cargo deny` passes.
+> CI runs on Windows and Linux; its first run on `main` passed (run
+> 50880078395, 13m11s). Details in [TESTING.md](TESTING.md) §9. ClamAV, ZIP,
 > script heuristics, HTML, `rules update`, and MCP remain planned.
 
 ## What NETHR is
@@ -147,5 +148,11 @@ criteria are verified on Windows and Linux. Next: the rest of Phase 2 (ClamAV, Z
 
 ## License
 
-Not defined yet; there is no `LICENSE` file. Recorded recommendation:
-`MIT OR Apache-2.0`.
+Licensed under either of:
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT license](LICENSE-MIT)
+
+at your option. Unless you explicitly state otherwise, any contribution
+intentionally submitted for inclusion in the work shall be dual-licensed as
+above, without any additional terms or conditions.
