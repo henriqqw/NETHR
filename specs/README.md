@@ -17,8 +17,9 @@ decision gets an ADR in `ADR/`.
 | [006](006-mcp-contract.md) | MCP server and tools | Draft for approval |
 | [007](007-security-and-limits.md) | Security, limits, and threat model | Draft for approval |
 
-Gate G0 passed 2026-12-21; Phase 1 and the HashDB/VirusTotal engines are
-implemented; specs remain draft until the phase is accepted. The actual state is in the **Status**
+Gate G0 passed 2026-12-21; Phase 1 is completed (exit criteria verified on
+Windows and Linux) and the HashDB/VirusTotal engines are implemented. Specs
+stay "Draft for approval" until the maintainer approves them. The actual state is in the **Status**
 section of the root `README.md`.
 
 ## Conventions

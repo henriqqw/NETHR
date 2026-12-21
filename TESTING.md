@@ -1,7 +1,8 @@
 # NETHR — Testing strategy and execution
 
 > Status as of 2026-12-21: **Phase 1, HashDB, and VirusTotal are implemented
-> and tested: 104 tests pass** (44 unit, 60 integration). Sections 1–8 define
+> and tested on Windows (105 tests) and Linux (104 tests, including the real
+> EICAR match)**. Sections 1–8 define
 > the strategy; §9 records the results actually obtained, with their
 > limitations. Rows marked Phase 2/3 below are not implemented yet.
 
@@ -131,12 +132,26 @@ cargo test --workspace --locked
 cargo build --release --locked
 ```
 
-Supply-chain tools (when installed; document their absence if they are not):
+Supply-chain tools (`cargo install --locked cargo-audit cargo-deny`; policy in
+`deny.toml`):
 
 ```powershell
 cargo deny check
 cargo audit
 ```
+
+EICAR end-to-end test: `eicar_rule_matches_eicar_sample` writes the EICAR file
+at runtime. When the host blocks it (for example Windows Defender), the test
+reports that on stderr. Set `NETHR_REQUIRE_EICAR=1` to make a blocked host a
+test failure instead; CI sets it on Linux, where nothing blocks the file:
+
+```powershell
+$env:NETHR_REQUIRE_EICAR = "1"
+cargo test --test engines_yara -- --nocapture
+```
+
+CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests, and the release build
+on Windows and Linux, `cargo check` on the 1.95 MSRV, and `cargo-deny`.
 
 Optional test with real ClamAV (Phase 2, requires Docker and the `docker`
 binary):
@@ -177,7 +192,32 @@ are in §9 below.
 
 ## 9. Recorded results
 
-### 2026-12-21 — Phase 1 + HashDB + VirusTotal
+### 2026-12-21 — Phase 1 closure (Windows + Linux)
+
+Code: the Phase 1 + HashDB + VirusTotal build plus the split EICAR tests
+(`synthetic_critical_rule_maps_metadata` and `eicar_rule_matches_eicar_sample`).
+
+| Check | Windows 10 x86_64 (build 19045) | Linux: WSL2 Ubuntu 26.04, kernel 6.18 |
+|---|---|---|
+| Rust | 1.98.0 | 1.98.0 (rustup) |
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **105 passed**, 0 failed (44 unit + 61 integration) | **104 passed**, 0 failed (43 unit + 61 integration; the Windows ADS unit test is `cfg(windows)`) |
+| EICAR end-to-end match | **not run**: Defender blocks the file (os error 225); the test prints `SKIPPED:` and passes | **run and passed** with `NETHR_REQUIRE_EICAR=1` (a blocked host would have failed) |
+| `cargo build --release --locked` | exit 0 | exit 0; 283 s cold; `nethr` 47,949,392 bytes |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo audit` 0.23.0 | no vulnerabilities; 1 warning: `chrono` unmaintained (RUSTSEC-2026-0543) | — |
+| `cargo deny check` 0.22.3 | advisories, bans, licenses, sources ok; 19 duplicate-version warnings | — |
+
+`tests/engines_yara.rs` now has 10 tests (was 9). With `NETHR_REQUIRE_EICAR=1`
+on Windows the EICAR test fails as designed, because Defender blocks the file.
+
+Remaining limitations: no real VirusTotal request (loopback fake server only);
+no real ClamAV, MCP, HTML, ZIP, script-heuristic, or `rules update` tests (not
+implemented); no generated JSON Schema yet; the CI workflow has not run yet
+(it runs on the first push).
+
+### 2026-12-21 — Phase 1 + HashDB + VirusTotal (superseded by the entry above)
 
 Environment: Windows 10 x86_64 (build 19045), Rust/cargo 1.98.0, MSVC Build
 Tools. Commands from §6, run from the repository root:

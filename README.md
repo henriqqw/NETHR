@@ -5,16 +5,15 @@ JSON and planned MCP integration.
 
 ## Status
 
-> **Status (2026-12-21): Gate G0 passed; Phase 1 implemented; the mandatory
-> HashDB and VirusTotal engines (ADR-0012) are implemented ahead of the rest of
-> Phase 2.** No release has been published. Validated locally on Windows
-> x86_64 with Rust 1.98.0: `cargo fmt --check`, `cargo clippy -D warnings`,
-> `cargo test --workspace --locked` (104 passed, 0 failed), and
-> `cargo build --release --locked` all exit 0. Not yet validated: Linux,
-> `cargo audit`/`cargo deny`, real ClamAV, and the end-to-end EICAR match on
-> this host (Windows Defender blocks the test file; see
-> [TESTING.md](TESTING.md)). ClamAV, ZIP, script heuristics, HTML,
-> `rules update`, and MCP remain planned.
+> **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
+> VirusTotal engines (ADR-0012) are implemented ahead of the rest of Phase 2.**
+> No release has been published. Validated with Rust 1.98.0 on Windows 10
+> x86_64 (105 tests) and Linux x86_64 (104 tests, including the real EICAR
+> match): fmt, clippy `-D warnings`, `cargo test --locked`, and
+> `cargo build --release --locked` all pass; MSRV 1.95 checks;
+> `cargo audit` reports no vulnerabilities and `cargo deny` passes. CI runs on
+> Windows and Linux. Details in [TESTING.md](TESTING.md) §9. ClamAV, ZIP,
+> script heuristics, HTML, `rules update`, and MCP remain planned.
 
 ## What NETHR is
 
@@ -141,8 +140,8 @@ Details in [ARCHITECTURE.md](ARCHITECTURE.md).
 Phase 0 (specification) completed as a draft. Gate G0 (compilation spike)
 passed on 2026-12-21 (release build 308.6 s, 391 packages at the time, 2 smoke
 tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
-together with the mandatory HashDB and VirusTotal engines; Linux validation is
-still pending. Next: the rest of Phase 2 (ClamAV, ZIP, scripts,
+together with the mandatory HashDB and VirusTotal engines, and its exit
+criteria are verified on Windows and Linux. Next: the rest of Phase 2 (ClamAV, ZIP, scripts,
 `rules update`, HTML), Phase 3 (MCP), Phase 4 (documents/LIEF), and Phase 5
 (sandbox/quarantine). Details and criteria in [ROADMAP.md](ROADMAP.md).
 

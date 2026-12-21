@@ -53,14 +53,27 @@ The project has no release yet; the version follows SemVer when published.
   /files/{sha256}` only, API key read from an environment variable and never
   stored or printed, HTTPS required (loopback HTTP for tests), 256 KiB
   response cap, no redirects; `engines status` makes no network request.
-- Test suite: 104 tests (44 unit, 60 integration) covering the CLI contract,
-  engines, and the security matrix; results in `TESTING.md` §9.
+- Test suite covering the CLI contract, engines, and the security matrix:
+  105 tests on Windows, 104 on Linux; results in `TESTING.md` §9.
+- Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
+  Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
+  `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
+
+### Changed
+
+- The YARA EICAR test is split into `synthetic_critical_rule_maps_metadata`
+  (always runs) and `eicar_rule_matches_eicar_sample` (real match). A host that
+  blocks the EICAR file now prints `SKIPPED:` instead of silently passing
+  through a fallback rule, and fails when `NETHR_REQUIRE_EICAR` is set. The
+  EICAR string is no longer stored verbatim in any Rust source file.
 
 ### Notes
 
-- No release or published binary exists. Validated on Windows only; Linux,
-  `cargo audit`/`cargo deny`, real ClamAV, and the end-to-end EICAR match
-  (blocked by Windows Defender on the development host) are not yet verified.
+- No release or published binary exists. Phase 1 exit criteria are verified
+  on Windows and Linux; the real EICAR match runs on Linux (Windows Defender
+  blocks it on the development host). `cargo audit` reports no
+  vulnerabilities; `chrono` is flagged unmaintained (RUSTSEC-2026-0543).
+  Real ClamAV and a real VirusTotal request are not verified.
 - ClamAV, ZIP, script heuristics, HTML, `rules update`, and MCP are not
   implemented yet. ClamAV is reported as `unavailable` in this build.
 - Project license still to be defined (recommendation: `MIT OR Apache-2.0`).

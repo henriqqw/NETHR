@@ -1,8 +1,9 @@
 # NETHR — Incremental roadmap
 
-Status as of 2026-12-21: **Gate G0 passed; Phase 1 implemented (acceptance
-pending Linux validation); the mandatory HashDB and VirusTotal engines from
-Phase 2 are implemented early.** Phase 0 (specification) is complete as a
+Status as of 2026-12-21: **Gate G0 passed; Phase 1 completed (all
+`specs/001` §11 exit criteria verified on Windows and Linux); the mandatory
+HashDB and VirusTotal engines from Phase 2 are implemented early. Next: the
+rest of Phase 2.** Phase 0 (specification) is complete as a
 draft. No dates; each phase ends with verifiable criteria and starts only after
 the previous one is accepted.
 
@@ -50,7 +51,7 @@ time/size recorded; feature/version issues resolved or documented with an ADR.
 If `yara-x` or `rusqlite` make the build unfeasible, re-evaluate ADR-0003/0006
 before proceeding.
 
-## Phase 1 — Static core v0.1 · L · implemented (acceptance pending)
+## Phase 1 — Static core v0.1 · L · completed
 
 Functional deliverables (FR-001..FR-013, CLI §3.1–3.5):
 
@@ -72,17 +73,24 @@ Exit criterion: all items in `specs/001` §11, with commands and real results
 recorded in the phase report (not just "it compiles"). Update README (actual
 status + commands), `ARCHITECTURE` (if it changes), `TECH_STACK`, `CHANGELOG`.
 
-Results (2026-12-21, Windows x86_64, Rust 1.98.0): all eight deliverables
-above are implemented. `cargo fmt --all -- --check`, `cargo clippy --workspace
---all-targets --locked -- -D warnings`, `cargo test --workspace --locked`
-(104 passed: 44 unit, 60 integration), and `cargo build --release --locked`
-exit 0; see `TESTING.md` §9. Still open before the phase is accepted:
+Results (2026-12-21, Rust 1.98.0; details in `TESTING.md` §9): all eight
+deliverables above are implemented, and every `specs/001` §11 item is verified:
 
-- Linux build and tests (`specs/001` §11 item 1) have not been run.
-- The end-to-end EICAR match (§11 item 3) could not run on this host because
-  Windows Defender blocks the test file; the EICAR rule compiles and a benign
-  fallback rule exercises the same match path.
-- `cargo audit` / `cargo deny` have not been run.
+- Item 1: fmt, clippy `-D warnings`, `cargo test --workspace --locked`, and
+  `cargo build --release --locked` pass on Windows 10 x86_64 (105 tests) and
+  Linux x86_64 in WSL2 (104 tests). MSRV 1.95 `cargo check` passes.
+- Item 3: the real EICAR match runs and passes on Linux with
+  `NETHR_REQUIRE_EICAR=1`; Windows Defender blocks the file locally, where the
+  test reports `SKIPPED`.
+- Items 2 and 4–8: covered by `tests/cli_contract.rs`,
+  `tests/security_matrix.rs`, `tests/engines_*.rs`, and unit tests; item 9 by
+  this documentation sync.
+- Supply chain: `cargo audit` reports no vulnerabilities (one unmaintained
+  warning for `chrono`); `cargo deny check` passes with `deny.toml`.
+- CI (`.github/workflows/ci.yml`) runs the same checks on Windows and Linux.
+
+Open follow-ups that do not block Phase 1: evaluate replacing `chrono`
+(RUSTSEC-2026-0543), and define the project license.
 
 ## Phase 2 — External engines, rules, and compressed files · M · partially delivered
 

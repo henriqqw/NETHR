@@ -14,7 +14,7 @@
 | Language | Rust, edition 2024 | single target; `#![forbid(unsafe_code)]` at the crate root |
 | Local toolchain | rustc/cargo 1.98.0 (x86_64-pc-windows-msvc), rustup in `C:\Users\caosdev\.cargo\bin` | directory is not on the default PATH of new shells; scripts/CI must resolve the binary |
 | MSRV | **1.95** | imposed by `yara-x` 1.25.0 (`rust-version = 1.95.0`) |
-| Targets | Windows 11 x86_64 (primary); Linux x86_64 (CI/portability) | the development host used so far is Windows 10 x86_64 (build 19045); Linux not run yet; macOS is not a tested target in v0.1 |
+| Targets | Windows 11 x86_64 (primary); Linux x86_64 (CI/portability) | validated on Windows 10 x86_64 (build 19045) and Linux x86_64 (WSL2 Ubuntu 26.04); both run in CI; macOS is not a tested target in v0.1 |
 | C compiler | MSVC Build Tools (VS 2022/2026 present; `cl.exe` 14.44 located) | required for bundled `rusqlite` (SQLite C) |
 | CMake | installed (not required by v0.1) | LIEF deferred; see ADR-0005 |
 | `protoc` / `clang` / Python | absent in the environment | not required by the chosen stack; YARA-X generates code in pure Rust |
@@ -103,6 +103,15 @@ External verification tools (not crate dependencies):
 
 - All listed production dependencies are permissive (MIT, Apache-2.0,
   BSD-3-Clause) and compatible with a permissive project license.
+- The full transitive tree (checked with `cargo deny check licenses` on
+  2026-12-21; policy in `deny.toml`) also contains: `Apache-2.0 WITH
+  LLVM-exception` (wasmtime/cranelift via `yara-x`), `ISC` (rustls, webpki,
+  aws-lc via `ureq`), `Zlib`, `Unicode-3.0`, and `MIT-0`/`BSD-2-Clause`/
+  `CC0-1.0`/`0BSD`/`Unlicense` as alternatives in OR expressions — all
+  permissive. Two crate-scoped exceptions are recorded in `deny.toml`:
+  `option-ext` (**MPL-2.0**, file-level copyleft, used unmodified via
+  `directories`) and `webpki-roots` (`CDLA-Permissive-2.0`, Mozilla root CA
+  data via `ureq`).
 - ClamAV (GPL-2.0) remains an external process; the project does not distribute
   or link GPL code.
 - The project license is still open (recommendation: `MIT OR Apache-2.0`).
@@ -110,7 +119,8 @@ External verification tools (not crate dependencies):
 
 ## 6. Build requirements
 
-1. Rust 1.95+ (local: 1.98.0 via `C:\Users\caosdev\.cargo\bin`).
+1. Rust 1.95+ (validated with 1.98.0 on Windows and Linux; on Windows the
+   toolchain in `%USERPROFILE%\.cargo\bin` may be outside the default PATH).
 2. MSVC Build Tools with `cl.exe` and Windows SDK (for SQLite C via `rusqlite`).
 3. Access to crates.io on the first build (or vendor cache); subsequent builds
    with `--locked` are offline after `cargo fetch`.
@@ -138,6 +148,9 @@ External verification tools (not crate dependencies):
 | Integration tests with real ClamAV | Not run (ClamAV not installed; Docker available) — Phase 2 |
 | Full build with `ureq` (VirusTotal) and the HashDB/VirusTotal engines | **Passed** on 2026-12-21: `cargo build --release --locked` exit 0 (148.8 s incremental after Gate G0; binary 32,455,680 bytes) |
 | fmt / clippy / tests on the full build | **Passed**: `cargo fmt --check`, `cargo clippy --all-targets --locked -D warnings`, `cargo test --workspace --locked` with 104 passed, 0 failed (`TESTING.md` §9). VirusTotal behavior verified only against a loopback fake server |
-| Linux build and tests | Not run yet |
-| `cargo audit` / `cargo deny` | Not run (tools not installed) |
+| Linux build and tests | **Passed** on 2026-12-21 in WSL2 Ubuntu 26.04 (kernel 6.18), Rust 1.98.0: fmt and clippy exit 0; `cargo test --workspace --locked` 103 passed, 0 failed (one Windows-only unit test is not compiled on Linux); `cargo build --release --locked` exit 0, 283 s cold, binary 47,949,392 bytes |
+| MSRV 1.95 | **Passed** on 2026-12-21: `cargo +1.95.0 check --workspace --all-targets --locked` exit 0 on Linux |
+| `cargo audit` (0.23.0) | **No vulnerabilities**, exit 0. One warning: `chrono` 0.4.46 unmaintained (RUSTSEC-2026-0543), no fixed release. Follow-up: evaluate replacing `chrono` with `time`; the reason for choosing `chrono` (shared with `rmcp`) does not apply until Phase 3 |
+| `cargo deny check` (0.22.3) | **Passed** (advisories, bans, licenses, sources ok) with `deny.toml`; RUSTSEC-2026-0543 is ignored there with a documented reason; 19 duplicate-version warnings (transitive, e.g. `hashbrown`, `windows-sys`, `syn`) |
+| CI | `.github/workflows/ci.yml`: Windows + Linux fmt/clippy/test/release build, MSRV 1.95 `cargo check`, and `cargo-deny`; first run happens on push |
 | `rmcp` / `tokio` compile and behavior | Not run — Phase 3 (not in `Cargo.toml` yet) |

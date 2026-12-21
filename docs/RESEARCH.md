@@ -215,6 +215,23 @@ Same host and toolchain as §7, on the full implementation:
 | `cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed; exit 0 |
 | `cargo test --workspace --locked` | Passed; 104 passed, 0 failed (breakdown in `TESTING.md` §9) |
 
-Not covered: Linux, `cargo audit`/`cargo deny`, real ClamAV, a real
-VirusTotal request (tests use a loopback fake server), and the end-to-end
-EICAR match, which Windows Defender blocks on this host (`TESTING.md` §9).
+Not covered in this run: Linux, `cargo audit`/`cargo deny`, real ClamAV, a
+real VirusTotal request (tests use a loopback fake server), and the end-to-end
+EICAR match, which Windows Defender blocks on this host. Linux, the EICAR
+match, MSRV, audit, and deny were closed in §9.
+
+## 9. Phase 1 closure (2026-12-21)
+
+- **Linux:** WSL2 Ubuntu 26.04 (kernel 6.18). The distribution's Rust 1.93.1
+  is below the 1.95 MSRV, so rustup 1.98.0 (with clippy and rustfmt) was
+  installed in the user's home with `--no-modify-path`. fmt, clippy, tests
+  (104 passed, real EICAR match with `NETHR_REQUIRE_EICAR=1`), and the release
+  build pass; cold release build 283 s.
+- **MSRV:** `cargo +1.95.0 check --workspace --all-targets --locked` passes.
+- **Supply chain:** `cargo audit` 0.23.0 finds no vulnerabilities and one
+  unmaintained crate (`chrono`, RUSTSEC-2026-0543). `cargo deny` 0.22.3 passes
+  with `deny.toml`. The license scan found more permissive licenses than the
+  direct dependencies show, plus MPL-2.0 (`option-ext`) and
+  CDLA-Permissive-2.0 (`webpki-roots`) as crate-scoped exceptions
+  (`TECH_STACK.md` §5).
+- Full results: `TESTING.md` §9.
