@@ -1,0 +1,55 @@
+# cargo-deny policy for NETHR (see TECH_STACK.md §5 and §7).
+
+[graph]
+all-features = false
+
+[advisories]
+# Vulnerabilities always fail. Unmaintained crates are reported as warnings
+# and reviewed in TECH_STACK.md rather than blocking the build.
+unmaintained = "workspace"
+ignore = [
+    # chrono 0.4.46 is flagged unmaintained with no fixed release (checked
+    # 2026-12-21). It has no known vulnerability; replacing it (e.g. with
+    # `time`) is tracked in TECH_STACK.md §8. Remove this entry once replaced.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained only; replacement tracked in TECH_STACK.md" },
+]
+
+[licenses]
+# Permissive licenses only; the project never links GPL code (ADR-0004).
+# Licenses beyond MIT/Apache-2.0/BSD-3-Clause come from transitive
+# dependencies and are recorded in TECH_STACK.md §5.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "0BSD",
+    "Unlicense",
+]
+confidence-threshold = 0.9
+# MPL-2.0 is file-level copyleft; allowed only for this unmodified transitive
+# dependency of `directories`.
+exceptions = [
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    # Mozilla root CA data bundle used by ureq's TLS (permissive data license).
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[licenses.private]
+# `nethr` is `publish = false` and its license is not decided yet.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
