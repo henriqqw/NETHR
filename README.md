@@ -1,112 +1,152 @@
 # NETHR
 
-Motor independente de análise estática de malware, CLI-first, em Rust, com
-JSON estruturado e integração MCP planejada.
+Independent, CLI-first static malware analysis engine in Rust, with structured
+JSON and planned MCP integration.
 
-> **Estado: Fase 0 — especificação.** Não há código, binário ou release
-> ainda. Os comandos e exemplos abaixo são o contrato planejado (specs e
-> ADRs), não funcionalidades implementadas. O que existe neste repositório
-> são documentos. O primeiro passo de implementação é o Gate G0
-> ([ROADMAP.md](ROADMAP.md)).
+## Status
 
-## O que o NETHR é
+> **Status (2026-12-21): Gate G0 passed; Phase 1 implemented; the mandatory
+> HashDB and VirusTotal engines (ADR-0012) are implemented ahead of the rest of
+> Phase 2.** No release has been published. Validated locally on Windows
+> x86_64 with Rust 1.98.0: `cargo fmt --check`, `cargo clippy -D warnings`,
+> `cargo test --workspace --locked` (104 passed, 0 failed), and
+> `cargo build --release --locked` all exit 0. Not yet validated: Linux,
+> `cargo audit`/`cargo deny`, real ClamAV, and the end-to-end EICAR match on
+> this host (Windows Defender blocks the test file; see
+> [TESTING.md](TESTING.md)). ClamAV, ZIP, script heuristics, HTML,
+> `rules update`, and MCP remain planned.
 
-- Ferramenta local e não interativa para triagem estática de arquivos:
-  identificação de formato, hashes, metadados PE/ELF, strings e YARA-X na
-  Fase 1; ClamAV externo, ZIP, heurísticas de script e `rules update` na
-  Fase 2.
-- **CLI com JSON de primeira classe:** `schema_version`, erros estruturados,
-  exit codes estáveis, stdout reservado ao resultado.
-- **AI-native:** servidor MCP (stdio) com ferramentas tipadas para agentes
-  iniciarem análises, consultarem veredictos/relatórios e o status dos
-  motores sem parsear texto.
-- **Sem execução de amostra:** não há sandbox dinâmica na v0.1; sandbox futura
-  será opt-in via backend externo isolado.
-- **Honesto sobre cobertura:** todo relatório mostra o que rodou, o que falhou
-  e o que foi truncado.
+## What NETHR is
 
-## O que o NETHR não é
+- Local, non-interactive tool for static file triage. **Implemented:** format
+  identification, streaming hashes, PE/ELF metadata, strings and indicators,
+  YARA-X, local HashDB, opt-in VirusTotal SHA-256 lookup (hash only; no
+  upload), verdict and coverage, SQLite history, and JSON/Markdown/text
+  reports. **Planned (Phase 2):** external ClamAV, ZIP, script heuristics,
+  `rules update`, and HTML.
+- **CLI with first-class JSON:** `schema_version`, structured errors, stable
+  exit codes, stdout reserved for the result.
+- **AI-native (planned, Phase 3):** MCP (stdio) server with typed tools so
+  agents can start analyses, query verdicts/reports, and engine status without
+  parsing text.
+- **No sample execution:** there is no dynamic sandbox in v0.1; a future sandbox
+  will be opt-in via an isolated external backend.
+- **Honest about coverage:** every report shows what ran, what failed, and what
+  was truncated.
 
-- Antivírus/EDR em tempo real, GUI, serviço de fundo ou plataforma de
-  gerenciamento.
-- Sandbox dinâmica na v0.1.
-- Garantia de segurança: `clean` significa "nada foi detectado pelas checagens
-  executadas", nunca "este arquivo é seguro".
-- Serviço de nuvem, upload de amostras, telemetria ou consulta automática de
-  reputação.
+## What NETHR is not
 
-## Veredictos
+- Real-time antivirus/EDR, GUI, background service, or management platform.
+- A dynamic sandbox in v0.1.
+- A security guarantee: `clean` means "nothing was detected by the checks that
+  ran", never "this file is safe".
+- A cloud service, sample upload, telemetry, or automatic/implicit reputation
+  lookup. The only online lookup is the opt-in VirusTotal SHA-256 check, which
+  sends only the SHA-256 and API key and never sample bytes (see
+  [SECURITY.md](SECURITY.md)).
 
-| Veredicto | Significado |
+## Verdicts
+
+| Verdict | Meaning |
 |---|---|
-| `clean` | checagens selecionadas concluíram, com cobertura completa, sem achados médios ou superiores |
-| `suspicious` | achado `medium`/`high`, sem `critical` |
-| `malicious` | achado `critical` (ex.: detecção ClamAV, regra YARA crítica) |
-| `unknown` | nenhuma checagem com poder de detecção se aplicou |
-| `inconclusive` | alguma checagem selecionada falhou, expirou ou foi truncada, sem achado médio+ |
+| `clean` | selected checks completed with full coverage and no medium or higher findings |
+| `suspicious` | `medium`/`high` finding, no `critical` |
+| `malicious` | `critical` finding (e.g., ClamAV detection, critical YARA rule, HashDB match, or VirusTotal malicious stats) |
+| `unknown` | no check with detection capability applied |
+| `inconclusive` | a selected check failed, timed out, or was truncated, with no medium+ finding |
 
-Política completa em [specs/002](specs/002-analysis-pipeline.md) §6.
+Full policy in [specs/002](specs/002-analysis-pipeline.md) §6.
 
-## Exemplos de CLI (planejados)
+## CLI usage
+
+Implemented in this build:
 
 ```text
 nethr scan sample.bin --format json
 nethr scan samples/ --recursive --format markdown --output report.md
 nethr scan sample.bin --fail-on malicious
+nethr scan sample.bin --engines yara,hashdb --rules-dir ./rules
 nethr hash sample.bin --algorithms sha256,sha1,md5 --format json
 nethr history --limit 20 --format json
-nethr report <analysis_id> --format html --output report.html
+nethr report <analysis_id> --format markdown --output report.md
 nethr engines status --format json
-nethr rules update --from https://example.invalid/rules.zip --sha256 <hex>
-nethr mcp serve --allow-root ./samples
+nethr --version --format json
 ```
 
-Contrato completo (flags, JSON, erros, códigos de saída):
-[specs/003](specs/003-cli-contract.md) e [specs/006](specs/006-mcp-contract.md).
+Planned (not available in this build):
 
-## Como foi desenhado
-
-```
-entrada → política de caminho/limites → identificação por conteúdo → hashes
-        → analisadores estáticos (PE/ELF/strings; depois ZIP/scripts/documentos)
-        → motores (YARA-X; depois ClamAV/hashlist)
-        → veredicto + cobertura → SQLite (snapshot) → JSON/Markdown/HTML/texto
+```text
+nethr report <analysis_id> --format html --output report.html   # Phase 2; returns E_USAGE today
+nethr rules update --from https://example.invalid/rules.zip --sha256 <hex>   # Phase 2
+nethr mcp serve --allow-root ./samples   # Phase 3
 ```
 
-Um único crate Rust (lib + bin), núcleo síncrono, adaptadores finos de CLI e
-MCP. Detalhes em [ARCHITECTURE.md](ARCHITECTURE.md).
+The toolchain may be outside the default PATH on Windows; build and run with:
 
-## Documentação
+```powershell
+$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
+cargo build --release --locked
+.\target\release\nethr.exe engines status --format json
+```
 
-| Documento | Conteúdo |
+VirusTotal is disabled by default. To enable it, set
+`[engines.virustotal] enabled = true` in `config.toml` and export the API key
+in the environment variable named by `api_key_env` (default `VT_API_KEY`).
+Only the SHA-256 is sent; the key is never stored, printed, or logged.
+
+Full contract (flags, JSON, errors, exit codes):
+[specs/003](specs/003-cli-contract.md) and [specs/006](specs/006-mcp-contract.md).
+
+## How it was designed
+
+```
+input → path/limits policy → content-based identification → hashes
+        → static analyzers (PE/ELF/strings/indicators; later ZIP/scripts/documents)
+        → engines (YARA-X, HashDB, VirusTotal; later ClamAV)
+        → verdict + coverage → SQLite (snapshot) → JSON/Markdown/text (HTML later)
+```
+
+A single Rust crate (lib + bin), synchronous core, a thin CLI adapter, and a
+planned thin MCP adapter.
+Details in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Documentation
+
+| Document | Contents |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | módulos, fluxos, fronteiras, extensão |
-| [TECH_STACK.md](TECH_STACK.md) | versões, MSRV, licenças, justificativas e o que ainda não foi compilado |
-| [ROADMAP.md](ROADMAP.md) | fases incrementais, Gate G0 e critérios de saída |
-| [TESTING.md](TESTING.md) | estratégia, matriz de segurança, comandos e fixtures |
-| [SECURITY.md](SECURITY.md) | threat model resumido e relato de vulnerabilidades |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | fluxo SDD/TDD, padrões e regras |
-| [AGENTS.md](AGENTS.md) | instruções para agentes de IA que trabalham no projeto |
-| [CHANGELOG.md](CHANGELOG.md) | histórico de mudanças |
-| [specs/](specs/README.md) | requisitos e contratos normativos |
-| [ADR/](ADR/README.md) | decisões arquiteturais |
-| [docs/RESEARCH.md](docs/RESEARCH.md) | auditoria do ambiente, referências e validação de metadados |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | modules, flows, boundaries, extension |
+| [TECH_STACK.md](TECH_STACK.md) | versions, MSRV, licenses, rationale, and what has been validated |
+| [ROADMAP.md](ROADMAP.md) | incremental phases, Gate G0, and exit criteria |
+| [TESTING.md](TESTING.md) | strategy, security matrix, commands, and fixtures |
+| [SECURITY.md](SECURITY.md) | threat model summary and vulnerability reporting |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | SDD/TDD workflow, standards, and rules |
+| [AGENTS.md](AGENTS.md) | instructions for AI agents working on the project |
+| [CHANGELOG.md](CHANGELOG.md) | change history |
+| [specs/](specs/README.md) | requirements and normative contracts |
+| [ADR/](ADR/README.md) | architectural decisions |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | environment audit, references, and metadata validation |
 
-## Requisitos de desenvolvimento
+## Development requirements
 
-- Rust **1.95+** (local atual: 1.98.0; toolchain em
-  `C:\Users\caosdev\.cargo\bin`, fora do PATH padrão).
-- MSVC Build Tools (compilador C para o SQLite embutido via `rusqlite`).
-- ClamAV é opcional e externo (Fase 2), instalado pelo operador.
-- Docker é opcional para o teste de integração real do ClamAV.
+- Rust **1.95+** (validated with 1.98.0; on Windows the toolchain in
+  `%USERPROFILE%\.cargo\bin` may be outside the default PATH).
+- MSVC Build Tools (C compiler for bundled SQLite via `rusqlite`).
+- VirusTotal is optional and opt-in; its API key is read only from an
+  environment variable.
+- ClamAV is optional and external (Phase 2), installed by the operator.
+- Docker is optional for the real ClamAV integration test (Phase 2).
 
 ## Roadmap
 
-Fase 0 (especificação) concluída como rascunho. Em seguida: Gate G0 (spike de
-compilação), Fase 1 (núcleo estático + YARA-X + SQLite + CLI), Fase 2
-(ClamAV, ZIP, scripts, regras, HTML), Fase 3 (MCP), Fase 4 (documentos/LIEF),
-Fase 5 (sandbox/quarentena). Detalhes e critérios em [ROADMAP.md](ROADMAP.md).
+Phase 0 (specification) completed as a draft. Gate G0 (compilation spike)
+passed on 2026-12-21 (release build 308.6 s, 391 packages at the time, 2 smoke
+tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
+together with the mandatory HashDB and VirusTotal engines; Linux validation is
+still pending. Next: the rest of Phase 2 (ClamAV, ZIP, scripts,
+`rules update`, HTML), Phase 3 (MCP), Phase 4 (documents/LIEF), and Phase 5
+(sandbox/quarantine). Details and criteria in [ROADMAP.md](ROADMAP.md).
 
-## Licença
+## License
 
-A definir antes da Fase 1. Recomendação registrada: `MIT OR Apache-2.0`.
+Not defined yet; there is no `LICENSE` file. Recorded recommendation:
+`MIT OR Apache-2.0`.

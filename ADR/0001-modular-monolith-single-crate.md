@@ -1,49 +1,48 @@
-# ADR-0001 — Monolito modular em um crate (lib + bin)
+# ADR-0001 — Modular monolith in a single crate (lib + bin)
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-O NETHR precisa de módulos desacoplados e testáveis (análise, motores,
-veredicto, persistência, relatórios, CLI, MCP), mas o requisito também exige
-YAGNI/KISS e nenhum scaffold gigante. Um workspace com vários crates no dia
-zero criaria fronteiras de compilação sem um consumidor real.
+NETHR needs decoupled, testable modules (analysis, engines, verdict,
+persistence, reports, CLI, MCP), but the requirement also demands YAGNI/KISS
+and no giant scaffold. A multi-crate workspace on day zero would create
+compilation boundaries without a real consumer.
 
-## Decisão
+## Decision
 
-- Um único pacote Cargo `nethr`, edição 2024, com `src/lib.rs` (biblioteca) e
-  `src/main.rs` (binário `nethr`).
-- Módulos por responsabilidade: `cli`, `app` (casos de uso síncronos),
-  `domain` (tipos puros), `analysis` (analisadores), `engines`, `verdict`,
+- A single Cargo package `nethr`, edition 2024, with `src/lib.rs` (library) and
+  `src/main.rs` (binary `nethr`).
+- Modules by responsibility: `cli`, `app` (synchronous use cases),
+  `domain` (pure types), `analysis` (analyzers), `engines`, `verdict`,
   `storage`, `report`, `mcp`, `config`, `security`.
-- A CLI e o MCP são adaptadores finos sobre os mesmos serviços de `app`; não
-  existe lógica de análise dentro de `cli` ou `mcp`.
-- Traits (portas) só são introduzidos onde existe mais de uma implementação
-  real ou uma costura de teste comprovada. Motores de assinatura têm trait
-  porque YARA-X, ClamAV e listas de hash compartilham o mesmo contrato.
-- Async (Tokio) fica restrito ao servidor MCP. O pipeline de análise é
-  síncrono; o MCP chama os casos de uso via `spawn_blocking`.
-- Extração para workspace (`nethr-core`, `nethr-cli`, …) só acontece quando
-  houver reuso externo, necessidade de compilação isolada ou fronteira de
-  segurança que justifique — com novo ADR.
+- CLI and MCP are thin adapters over the same `app` services; there is no
+  analysis logic inside `cli` or `mcp`.
+- Traits (ports) are introduced only where there is more than one real
+  implementation or a proven test seam. Signature engines have a trait because
+  YARA-X, ClamAV, HashDB, and VirusTotal share the same contract.
+- Async (Tokio) is restricted to the MCP server. The analysis pipeline is
+  synchronous; MCP calls the use cases via `spawn_blocking`.
+- Extraction into a workspace (`nethr-core`, `nethr-cli`, …) happens only when
+  there is external reuse, a need for isolated compilation, or a security
+  boundary that justifies it — with a new ADR.
 
-## Consequências
+## Consequences
 
-- Build e testes simples; um `Cargo.toml` para entender.
-- Fronteiras viram disciplina de imports/revisão, não barreira do compilador.
-- Testes de integração usam a biblioteca diretamente; testes de CLI executam o
-  binário.
-- Migrar para workspace depois é possível sem reescrever as capabilidades.
+- Simple build and tests; one `Cargo.toml` to understand.
+- Boundaries become import/review discipline, not a compiler barrier.
+- Integration tests use the library directly; CLI tests run the binary.
+- Migrating to a workspace later is possible without rewriting capabilities.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Workspace multi-crate imediato:** overhead de manifests, features e
-  versionamento sem benefício concreto; adiado.
-- **Só `main.rs`:** dificulta testes unitários e reuso pelo MCP; rejeitado.
-- **Hexagonal completo com traits para tudo:** abstrações sem segundo caso de
-  uso; viola YAGNI; rejeitado.
+- **Immediate multi-crate workspace:** manifest, feature, and versioning
+  overhead without concrete benefit; deferred.
+- **Only `main.rs`:** makes unit testing and reuse by MCP harder; rejected.
+- **Full hexagonal architecture with traits for everything:** abstractions
+  without a second use case; violates YAGNI; rejected.
 
-## Referências
+## References
 
 - `specs/001-product-scope.md` §6
 - `ARCHITECTURE.md`

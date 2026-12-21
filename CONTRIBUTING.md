@@ -1,78 +1,84 @@
-# Contribuindo com o NETHR
+# Contributing to NETHR
 
-O NETHR é um projeto CLI-first de análise estática de malware em Rust. Antes
-de contribuir, leia `README.md`, `specs/README.md`, `ARCHITECTURE.md`,
-`ROADMAP.md` e os ADRs relevantes.
+NETHR is a CLI-first static malware analysis project in Rust. Before
+contributing, read `README.md`, `specs/README.md`, `ARCHITECTURE.md`,
+`ROADMAP.md`, and the relevant ADRs.
 
-## 1. Estado atual
+## 1. Current status
 
-Fase 0: especificação. Não há código ainda. O primeiro trabalho de
-implementação é o Gate G0 (`ROADMAP.md`), seguido da Fase 1.
+Phase 1 (static core, YARA-X, SQLite, CLI) is implemented together with the
+HashDB and VirusTotal engines; acceptance is pending Linux validation. The
+next implementation work is the rest of Phase 2 (ClamAV, ZIP, script
+heuristics, HTML, `rules update`); see `ROADMAP.md`. Current test results are
+in `TESTING.md` §9.
 
-## 2. Fluxo obrigatório
+## 2. Mandatory workflow
 
-1. **AUDIT** — leia o código/specs existentes e o ambiente; não presuma.
-2. **SPECIFY** — descreva requisito, contrato, riscos e critérios de
-   aceitação. Mudança de contrato começa em `specs/` ou `ADR/`.
-3. **DESIGN** — decida o desenho e registre decisão relevante em ADR.
-4. **IMPLEMENT** — incremental, TDD (red → green → refactor), sem stubs.
-5. **VERIFY** — `fmt`, `clippy -D warnings`, testes, build release, checagens
-   de segurança aplicáveis. Registre os resultados reais.
-6. **DOCUMENT** — atualize README/specs/ARCHITECTURE/TECH_STACK/TESTING/
-   CHANGELOG conforme a mudança.
+1. **AUDIT** — read the existing code/specs and environment; do not assume.
+2. **SPECIFY** — describe requirement, contract, risks, and acceptance criteria.
+   A contract change starts in `specs/` or `ADR/`.
+3. **DESIGN** — decide the design and record relevant decisions in an ADR.
+4. **IMPLEMENT** — incremental, TDD (red → green → refactor), no stubs.
+5. **VERIFY** — `fmt`, `clippy -D warnings`, tests, release build, applicable
+   security checks. Record real results.
+6. **DOCUMENT** — update README/specs/ARCHITECTURE/TECH_STACK/TESTING/CHANGELOG
+   as appropriate to the change.
 
-## 3. Regras do projeto
+## 3. Project rules
 
-- **Nome:** o produto, binário, crate, namespace e documentação usam **NETHR**.
-  Não usar `MALSCAN` em nenhum lugar.
-- **Nunca executar amostras.** Nem no código, nem em teste, nem em script.
-  Fixtures sintéticas ou EICAR montado em teste; nunca malware real no repo.
-- **Sem atalhos:** nada de módulo vazio, stub, `todo!()`, mock permanente de
-  integração real, teste ignorado sem justificativa.
-- **Sem validação fictícia:** não declarar comandos, testes ou resultados que
-  não foram executados. Se não deu para verificar, diga exatamente o quê.
-- **Sem `unsafe`.** O crate usa `#![forbid(unsafe_code)]`; exceção exige ADR.
-- **Erros são valores.** Sem `unwrap`/`expect` em caminho de entrada de
-  usuário/arquivo; erros esperados têm código estável (spec 003).
-- **Dependência é decisão.** Nova crate exige justificativa em `TECH_STACK.md`
-  (o que resolve, licença, MSRV, manutenção, build) e ADR se afetar
-  arquitetura/segurança/licença.
-- **Contrato é contrato.** Mudar JSON, CLI, exit codes ou ferramentas MCP
-  exige atualizar a spec, os testes e o `CHANGELOG.md`; mudança incompatível
-  incrementa `schema_version`.
-- **Documentação sincronizada.** Spec/ADR descrevem o presente. O que está
-  planejado fica marcado como fase futura.
-- **Limites e segurança** não são opcionais: toda entrada nova respeita
-  `LIM-xxx` e a política de caminhos; todo texto derivado de amostra é
-  sanitizado/escapado.
+- **Name:** the product, binary, crate, namespace, and documentation use
+  **NETHR**. Do not use `MALSCAN` anywhere.
+- **Never execute samples.** Not in code, tests, or scripts. Synthetic fixtures
+  or EICAR assembled in a test; never real malware in the repo.
+- **No shortcuts:** no empty module, stub, `todo!()`, permanent mock of real
+  integration, or ignored test without justification.
+- **No fictitious validation:** do not declare commands, tests, or results that
+  were not run. If something could not be verified, say exactly what.
+- **No `unsafe`.** The crate uses `#![forbid(unsafe_code)]`; an exception
+  requires an ADR.
+- **Errors are values.** No `unwrap`/`expect` in user/file input paths; expected
+  errors have stable codes (spec 003).
+- **A dependency is a decision.** A new crate requires justification in
+  `TECH_STACK.md` (what it solves, license, MSRV, maintenance, build) and an ADR
+  if it affects architecture/security/license.
+- **A contract is a contract.** Changing JSON, CLI, exit codes, or MCP tools
+  requires updating the spec, tests, and `CHANGELOG.md`; an incompatible change
+  increments `schema_version`.
+- **Documentation synchronized.** Spec/ADR describe the present. What is planned
+  is marked as a future phase.
+- **Limits and security** are not optional: every new input respects `LIM-xxx`
+  and the path policy; all text derived from a sample is sanitized/escaped.
 
-## 4. Estilo de código
+## 4. Code style
 
-- Rust, edição 2024; MSRV 1.95.
-- `snake_case` para funções/variáveis, `PascalCase` para tipos, `SCREAMING_
-  SNAKE_CASE` para constantes.
-- Funções pequenas, nomes por intenção, erros tipados por módulo, composição
-  sobre herança. Complexidade-alvo O(n) ou O(n log n) quando aplicável.
-- Comentários apenas para o não óbvio (formato, invariante, motivo de um
-  limite); sem narrar o código.
-- Sem `println!` no núcleo; saída via renderizadores, logs via `tracing`.
-- Código e identificadores em inglês; documentação e mensagens de projeto em
-  português. Mensagens da CLI/JSON de contrato em inglês (spec 003).
-- Módulos seguem `ARCHITECTURE.md`; `cli`/`mcp` não contêm regra de negócio.
+- Rust, edition 2024; MSRV 1.95.
+- `snake_case` for functions/variables, `PascalCase` for types, `SCREAMING_
+  SNAKE_CASE` for constants.
+- Small functions, intention-revealing names, typed errors per module,
+  composition over inheritance. Target complexity O(n) or O(n log n) when
+  applicable.
+- Comments only for the non-obvious (format, invariant, reason for a limit); do
+  not narrate the code.
+- No `println!` in the core; output via renderers, logs via `tracing`.
+- Repository documentation, code, identifiers and contract messages are all
+  English; no Portuguese in the repository. CLI/JSON contract messages are in
+  English (spec 003).
+- Modules follow `ARCHITECTURE.md`; `cli`/`mcp` contain no business logic.
 
-## 5. Testes
+## 5. Tests
 
-- TDD: teste primeiro quando possível; bug corrigido nasce com teste que o
-  reproduz.
+- TDD: test first when possible; a fixed bug is born with a test that reproduces
+  it.
 - `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets
   -- -D warnings`, `cargo fmt --all -- --check`.
-- Testes unitários sem rede e sem tocar o home real; use `tempfile` +
-  `NETHR_HOME`.
-- Teste de integração real com ClamAV é opcional (`NETHR_TEST_CLAMAV=1`) e
-  nunca falha por ausência de Docker/ClamAV.
-- Detalhes e matriz de segurança em `TESTING.md`.
+- Unit tests without external network and without touching the real home; use
+  `tempfile` + `NETHR_HOME`. Protocol tests use local loopback fake servers
+  (ClamAV, VirusTotal) with no real API key.
+- Real ClamAV integration test is optional (`NETHR_TEST_CLAMAV=1`) and never
+  fails due to missing Docker/ClamAV.
+- Details and security matrix in `TESTING.md`.
 
-No Windows, o toolchain pode estar fora do PATH:
+On Windows, the toolchain may be outside PATH:
 
 ```powershell
 $env:Path = "C:\Users\caosdev\.cargo\bin;$env:Path"
@@ -82,21 +88,21 @@ cargo test --workspace --locked
 cargo build --release --locked
 ```
 
-## 6. Commits e PRs
+## 6. Commits and PRs
 
-- Commits pequenos, focados e com mensagem no imperativo
-  (`scan: add ELF section entropy finding`); referencie spec/ADR/issue quando
-  houver.
-- Um PR deve conter: mudança, testes, docs atualizadas, resultados das
-  verificações executadas e limitações conhecidas.
-- Não misture refatoração ampla com mudança de comportamento no mesmo PR sem
-  necessidade.
-- Revisão verifica: aderência à spec, limites/segurança, determinismo,
-  tratamento de erro, ausência de stub/mock permanente e sincronia de docs.
+- Small, focused commits with an imperative message
+  (`scan: add ELF section entropy finding`); reference spec/ADR/issue when
+  applicable.
+- A PR should contain: change, tests, updated docs, results of the verification
+  run, and known limitations.
+- Do not mix broad refactoring with a behavior change in the same PR unless
+  necessary.
+- Review checks: spec adherence, limits/security, determinism, error handling,
+  absence of stubs/permanent mocks, and docs synchronization.
 
-## 7. Licença e contribuições
+## 7. License and contributions
 
-A licença do projeto será definida antes da Fase 1 (recomendação:
-`MIT OR Apache-2.0`). Contribuições serão aceitas sob a licença adotada; o
-arquivo `LICENSE` e a seção correspondente no README serão adicionados junto.
-Não inclua código de terceiros sem licença compatível e atribuição.
+The project license will be defined before Phase 1 (recommendation:
+`MIT OR Apache-2.0`). Contributions will be accepted under the adopted license;
+the `LICENSE` file and the corresponding README section will be added together.
+Do not include third-party code without a compatible license and attribution.

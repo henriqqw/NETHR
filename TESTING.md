@@ -1,111 +1,126 @@
-# NETHR — Estratégia e execução de testes
+# NETHR — Testing strategy and execution
 
-> Estado em 2026-12-21: **nenhum teste existe ainda** (Fase 0). Este documento
-> define o que será testado, como e com quais comandos. Resultados só são
-> declarados depois de executados; nada aqui é um resultado.
+> Status as of 2026-12-21: **Phase 1, HashDB, and VirusTotal are implemented
+> and tested: 104 tests pass** (44 unit, 60 integration). Sections 1–8 define
+> the strategy; §9 records the results actually obtained, with their
+> limitations. Rows marked Phase 2/3 below are not implemented yet.
 
-## 1. Abordagem
+## 1. Approach
 
-- **TDD:** para cada comportamento novo, escrever o teste que falha (red),
-  implementar o mínimo que passa (green), refatorar mantendo verde.
-- **SDD:** o teste deriva da spec/ADR. Se o comportamento desejado não está
-  especificado, a spec muda primeiro.
-- **Sem mocks como substitutos permanentes:** protocolos externos (ClamAV)
-  têm teste de protocolo com servidor fake local (rápido, determinístico) e
-  teste de integração real opcional com Docker. O fake não substitui a
-  validação real quando um ClamAV está disponível; a ausência do teste real é
-  declarada, não escondida.
-- **Fixtures, não amostras reais:** nenhum malware real no repositório.
-  Fixtures são sintéticas, geradas em runtime ou derivadas do próprio binário
-  de teste; a string EICAR padrão é montada em código apenas em testes.
-- **Determinismo:** testes de unidade não acessam a rede, não executam
-  amostras e usam diretório temporário isolado (`NETHR_HOME`/`--home`).
-- **Nada de sleeps frágeis:** timeouts testados com mecanismos determinísticos
-  (timeout zero/mínimo, servidor fake que não responde) ou margens generosas
-  documentadas. Se um teste for instável, ele é corrigido ou marcado como
-  ignorado com motivo — nunca aceito como "flaky normal".
+- **TDD:** for each new behavior, write the failing test (red), implement the
+  minimum that passes (green), refactor while keeping green.
+- **SDD:** the test derives from the spec/ADR. If the desired behavior is not
+  specified, the spec changes first.
+- **No mocks as permanent substitutes:** external protocols (ClamAV) have a
+  protocol test with a local fake server (fast, deterministic) and an optional
+  real integration test with Docker. The fake does not replace real validation
+  when ClamAV is available; the absence of the real test is stated, not hidden.
+- **Fixtures, not real samples:** no real malware in the repository. Fixtures
+  are synthetic, generated at runtime, or derived from the test binary itself;
+  the standard EICAR string is assembled in code only in tests.
+- **Determinism:** unit tests do not access the external network, do not
+  execute samples, and use an isolated temporary directory (`NETHR_HOME`/
+  `--home`). External protocols use local fake servers on loopback (ClamAV,
+  VirusTotal); tests never use a real API key or real network.
+- **No fragile sleeps:** timeouts tested with deterministic mechanisms
+  (zero/minimal timeout, fake server that does not respond) or documented
+  generous margins. If a test is flaky, it is fixed or marked ignored with a
+  reason — never accepted as "normal flaky".
 
-## 2. Camadas de teste
+## 2. Test layers
 
-| Camada | O que cobre | Onde roda |
+| Layer | What it covers | Where it runs |
 |---|---|---|
-| Unidade | funções puras, parsing, política de veredicto, limites, sanitização, digest de regras, config | `cargo test --lib` |
-| Integração de núcleo | pipeline completo com fixtures e `NETHR_HOME` temporário; DB ida e volta | `tests/` |
-| Contrato de CLI | binário `nethr` via `assert_cmd`: JSON, exit codes, stdout/stderr, `--output`, `--force`, `--fail-on` | `tests/cli_*.rs` |
-| Contrato de JSON/Schema | envelope, `kind`, campos obrigatórios, `schema_version`, JSON Schema gerado | `tests/contract_*.rs` |
-| Segurança/abuso | path traversal, symlink, arquivo especial, limites, ANSI/CR/NUL, HTML/Markdown/SQL injection, malformados | `tests/security_*.rs` |
-| Motor YARA-X | regra EICAR, regra inválida, digest determinístico, `finding_key`, timeout determinístico | unidade integração |
-| Protocolo ClamAV | servidor fake TCP/Unix (`INSTREAM`, chunking, respostas OK/FOUND/ERROR/EOF, timeout, versão) | unidade integração (Fase 2) |
-| Integração real ClamAV | `clamd`/`clamscan` em container Docker com EICAR | opcional, gated por `NETHR_TEST_CLAMAV=1` (Fase 2) |
-| Rules update | local, URL+checksum, ZIP malicioso, compilação falha, atomicidade, retenção | integração (Fase 2) |
-| MCP | cliente real inicia `nethr mcp serve`, lista/chama ferramentas, valida JSON Schema, roots, erros, stdout limpo, EOF | integração (Fase 3) |
-| Regressão de contrato | mudanças acidentais em JSON, exit codes, nomes de ferramentas | CI |
+| Unit | pure functions, parsing, verdict policy, limits, sanitization, rule digest, config | `cargo test --lib` |
+| Core integration | full pipeline with fixtures and temporary `NETHR_HOME`; DB round trip | `tests/` |
+| CLI contract | `nethr` binary via `assert_cmd`: JSON, exit codes, stdout/stderr, `--output`, `--force`, `--fail-on` | `tests/cli_*.rs` |
+| JSON/Schema contract | envelope, `kind`, required fields, `schema_version`, generated JSON Schema | `tests/contract_*.rs` |
+| Security/abuse | path traversal, symlink, special file, limits, ANSI/CR/NUL, HTML/Markdown/SQL injection, malformed inputs | `tests/security_*.rs` |
+| YARA-X engine | EICAR rule, invalid rule, deterministic digest, `finding_key`, deterministic timeout | unit integration |
+| ClamAV protocol | fake TCP/Unix server (`INSTREAM`, chunking, OK/FOUND/ERROR/EOF responses, timeout, version) | unit integration (Phase 2) |
+| Real ClamAV integration | `clamd`/`clamscan` in a Docker container with EICAR | optional, gated by `NETHR_TEST_CLAMAV=1` (Phase 2) |
+| HashDB engine | format validation with line numbers, duplicates, digest, match/non-match, `LIM-013` bounds → `HASHDB_LIMIT`, status, `ENGINE_ERROR` | `src/engines/hashdb.rs` unit tests + `tests/engines_hashdb.rs` (implemented) |
+| VirusTotal engine | local fake HTTP server: 200 malicious/suspicious/clean, 404, 401/403, 429, malformed JSON/missing stats, timeout, missing key, disabled, base URL validation, response size limit, no upload, key never in output/logs | `src/engines/virustotal.rs` unit tests + `tests/engines_virustotal.rs` (implemented) |
+| Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (Phase 2) |
+| MCP | real client starts `nethr mcp serve`, lists/calls tools, validates JSON Schema, roots, errors, clean stdout, EOF | integration (Phase 3) |
+| Contract regression | accidental changes to JSON, exit codes, tool names | CI |
 
 ## 3. Fixtures
 
-- **Hashes:** vetores conhecidos ("abc", arquivo vazio, chunk > 1 MiB) para
+- **Hashes:** known vectors ("abc", empty file, chunk > 1 MiB) for
   SHA-256/SHA-1/MD5.
-- **PE/ELF reais benignos:** usar `std::env::current_exe()` (o próprio
-  binário de teste é um PE no Windows e ELF no Linux) para validar parsing de
-  um binário real, sem versionar executáveis.
-- **PE/ELF mínimos e malformados:** builders em `tests/support` geram
-  cabeçalhos válidos o suficiente para os campos esperados e variantes
-  truncadas/coordenadas inválidas.
-- **ZIP:** gerado em runtime com a crate `zip` (entradas normais, nomes com
-  `../`, caminho absoluto, entrada declarando tamanho gigante, ratio alto,
-  ZIP criptografado, diretório central truncado).
-- **Scripts:** textos sintéticos positivos e negativos para cada heurística.
-- **EICAR:** string padrão montada em código no teste (não commitada como
-  arquivo) para YARA e ClamAV.
-- **Conteúdo hostil:** nomes/strings com `<script>`, `"`, `'`, `` ` ``, `|`,
-  `\x1b[31m`, `\r`, `\0`, UTF-16 inválido, não-UTF8.
-- Fixtures que precisem de arquivo ficam em `fixtures/` ou são geradas em
-  `tempfile::tempdir()`; testes nunca escrevem no home real.
+- **Real benign PE/ELF:** use `std::env::current_exe()` (the test binary itself
+  is a PE on Windows and ELF on Linux) to validate parsing of a real binary,
+  without versioning executables.
+- **Minimal and malformed PE/ELF:** builders in `tests/support` generate headers
+  valid enough for the expected fields and variants with truncated/invalid
+  coordinates.
+- **ZIP:** generated at runtime with the `zip` crate (normal entries, names with
+  `../`, absolute path, entry declaring a giant size, high ratio, encrypted ZIP,
+  truncated central directory).
+- **Scripts:** synthetic positive and negative texts for each heuristic.
+- **EICAR:** standard string assembled in code in the test (not committed as a
+  file) for YARA and ClamAV.
+- **HashDB:** synthetic hash files (valid lines, comments, blank lines,
+  duplicates, invalid lines, over-limit file counts/bytes/unique hashes).
+- **VirusTotal:** local fake HTTP server fixtures only; no real API key or
+  external request.
+- **Hostile content:** names/strings with `<script>`, `"`, `'`, `` ` ``, `|`,
+  `\x1b[31m`, `\r`, `\0`, invalid UTF-16, non-UTF8.
+- Fixtures that need a file live in `fixtures/` or are generated in
+  `tempfile::tempdir()`; tests never write to the real home.
 
-## 4. Matriz mínima de segurança (Fase 1)
+## 4. Minimum security matrix (Phase 1 and Phase 2)
 
-| Caso | Entrada | Esperado |
+| Case | Input | Expected |
 |---|---|---|
-| Arquivo inexistente | caminho inválido | `E_NOT_FOUND`, exit 1, JSON de erro em `--format json` |
-| Diretório sem `-r` | diretório | `E_NOT_A_FILE`, exit 1 |
-| Arquivo especial | pipe/socket onde aplicável | `E_NOT_A_FILE` |
-| Acima de LIM-001 | arquivo que excede limite configurado para teste | `E_POLICY_MAX_FILE_BYTES`, exit 4, sem leitura completa |
-| Lote acima de LIM-003 | diretório com N+1 arquivos | `E_POLICY_MAX_FILES`, exit 4, nada analisado |
-| Symlink em recursão | link para fora/diretório | ignorado (não segue, não analisa) |
-| Symlink explícito no MCP | link que escapa do root | `E_POLICY_PATH` |
+| Nonexistent file | invalid path | `E_NOT_FOUND`, exit 1, error JSON in `--format json` |
+| Directory without `-r` | directory | `E_NOT_A_FILE`, exit 1 |
+| Special file | pipe/socket where applicable | `E_NOT_A_FILE` |
+| Above LIM-001 | file exceeding the limit configured for the test | `E_POLICY_MAX_FILE_BYTES`, exit 4, no full read |
+| Batch above LIM-003 | directory with N+1 files | `E_POLICY_MAX_FILES`, exit 4, nothing analyzed |
+| Symlink in recursion | link outside/directory | ignored (not followed, not analyzed) |
+| Explicit symlink in MCP | link escaping the root | `E_POLICY_PATH` |
 | ADS/device path (Windows) | `file:stream`, `\\.\...` | `E_POLICY_PATH` |
-| Análise truncada | arquivo > LIM-002 | limitação `ANALYSIS_BYTES_TRUNCATED`, cobertura incompleta, veredicto coerente |
-| Nome com ANSI/ESC/CR/NUL | fixture com nome hostil | texto sanitizado; JSON escapa; nenhum comando de terminal emitido |
-| HTML injection (Fase 2) | `<script>` em nome/string/meta de regra | HTML escapado, sem tag executável, CSP presente |
-| Markdown injection | backticks/fences no conteúdo | fence externo seguro, estrutura preservada |
-| SQL injection | caminho/filtro com `' OR 1=1 --` | query parametrizada; sem erro de sintaxe/execução |
-| JSON de motor inválido | resposta fake malformada | `ENGINE_ERROR`, sem panic |
-| Timeout de motor | fake que não responde / timeout mínimo | `ENGINE_TIMEOUT`, análise continua |
-| Regra inválida | YARA com erro de sintaxe | `RULES_COMPILE_ERROR`, regras válidas seguem |
-| Arquivo malformado | PE/ELF/ZIP truncados | erro de analisador + limitação, sem panic |
-| Amostra não executa | qualquer fixture | nenhuma chamada a `Command`/exec na Fase 1; teste de revisão/CI |
+| Truncated analysis | file > LIM-002 | `ANALYSIS_BYTES_TRUNCATED` limitation, incomplete coverage, consistent verdict |
+| Name with ANSI/ESC/CR/NUL | fixture with hostile name | sanitized text; JSON escapes; no terminal command emitted |
+| HTML injection (Phase 2) | `<script>` in name/string/rule metadata | escaped HTML, no executable tag, CSP present |
+| Markdown injection | backticks/fences in content | safe outer fence, structure preserved |
+| SQL injection | path/filter with `' OR 1=1 --` | parameterized query; no syntax/execution error |
+| Invalid engine JSON | malformed fake response | `ENGINE_ERROR`, no panic |
+| Engine timeout | non-responding fake / minimal timeout | `ENGINE_TIMEOUT`, analysis continues |
+| Invalid rule | YARA with a syntax error | `RULES_COMPILE_ERROR`, valid rules continue |
+| Malformed file | truncated PE/ELF/ZIP | analyzer error + limitation, no panic |
+| HashDB limit exceeded | >64 files / >256 MiB total / >5,000,000 unique hashes | `HASHDB_LIMIT`, incomplete coverage, no loading beyond the limit |
+| VirusTotal key leakage | 401/403, status, logs, errors | key absent from all output; key read only from env var |
+| VirusTotal upload attempt | any scan | only `GET /files/{sha256}`; no upload; no sample bytes |
+| Sample does not execute | any fixture | no call to `Command`/exec in Phase 1; review/CI test |
 
-## 5. Contratos a travar em teste
+## 5. Contracts to lock in tests
 
-- Envelope JSON e `kind` de cada comando; `schema_version` inteiro.
-- Exit codes 0/1/2/3/4 e precedência; `--fail-on` para `malicious`,
+- JSON envelope and `kind` for each command; `schema_version` integer.
+- Exit codes 0/1/2/3/4 and precedence; `--fail-on` for `malicious`,
   `suspicious`, `inconclusive`.
-- `stdout` contém um único documento JSON em `--format json`, mesmo em erro;
-  `stderr` nunca contém o JSON de resultado.
-- Ordem determinística de findings, indicadores e arquivos de lote.
-- Veredicto nos cinco estados com cenários construídos (achado critical,
-  medium, cobertura incompleta, sem checagem de detecção, tudo ok).
-- Digest de ruleset estável; `rule_count`; `finding_key`.
-- Idempotência de `report <id>` (não reanalisa; mesma saída para mesma
-  análise).
-- `rules update`: falha não altera `active.json`; sucesso recarrega e
-  verifica digest.
-- Tools MCP: nomes, schemas, `isError`, `_meta`, paginação, roots, mutação
-  desligada.
+- `stdout` contains a single JSON document in `--format json`, even on error;
+  `stderr` never contains the result JSON.
+- Deterministic order of findings, indicators, and batch files.
+- Verdict in the five states with constructed scenarios (critical finding,
+  medium, incomplete coverage, no detection check, all ok).
+- Stable ruleset digest; `rule_count`; `finding_key`.
+- Idempotence of `report <id>` (does not re-analyze; same output for the same
+  analysis).
+- `rules update`: failure does not change `active.json`; success reloads and
+  verifies digest.
+- HashDB: invalid line includes the line number; digest stable; `HASHDB_LIMIT`
+  on limit excess.
+- VirusTotal: severity mapping (critical/medium/none), no key disclosure, no
+  upload, and `engines status` makes no network request.
+- MCP tools: names, schemas, `isError`, `_meta`, pagination, roots, mutation
+  disabled.
 
-## 6. Comandos
+## 6. Commands
 
-O toolchain local não está no PATH padrão; no PowerShell:
+The local toolchain is not on the default PATH; in PowerShell:
 
 ```powershell
 $env:Path = "C:\Users\caosdev\.cargo\bin;$env:Path"
@@ -116,46 +131,91 @@ cargo test --workspace --locked
 cargo build --release --locked
 ```
 
-Ferramentas de supply chain (quando instaladas; documentar a ausência se não
-estiverem):
+Supply-chain tools (when installed; document their absence if they are not):
 
 ```powershell
 cargo deny check
 cargo audit
 ```
 
-Teste opcional com ClamAV real (Fase 2, exige Docker e binário `docker`):
+Optional test with real ClamAV (Phase 2, requires Docker and the `docker`
+binary):
 
 ```powershell
 $env:NETHR_TEST_CLAMAV = "1"
 cargo test --test clamav_integration -- --nocapture
 ```
 
-Sem `NETHR_TEST_CLAMAV`, o teste real é marcado como ignorado/skip com
-mensagem; nunca falha por ausência de Docker.
+Without `NETHR_TEST_CLAMAV`, the real test is marked ignored/skipped with a
+message; it never fails due to missing Docker.
 
-Gate G0 (Fase 1) inclui medir e registrar tempo/tamanho do build das
-dependências; o número real vai para `docs/RESEARCH.md`.
+Gate G0 build time/size is recorded in `docs/RESEARCH.md` §7; Phase 1 results
+are in §9 below.
 
-## 7. Cobertura e qualidade
+## 7. Coverage and quality
 
-- Cobertura não é meta isolada; os caminhos críticos (veredicto, limites,
-  paths, parsing, escaping, persistência) precisam de teste direto.
-- `cargo clippy -- -D warnings` e `cargo fmt --check` são parte da definição
-  de pronto; avisos não são "para depois".
-- Testes de performance (NFR-003) são medições registradas manualmente na
-  Fase 1; benchmark automatizado (`criterion`) só entra se houver regressão
-  que o justifique.
-- Fuzz (ex.: `cargo-fuzz`) é recomendado para analisadores de formato em
-  fase posterior; resultado/artefato de crash vira teste de regressão.
+- Coverage is not an isolated goal; critical paths (verdict, limits, paths,
+  parsing, escaping, persistence) need direct tests.
+- `cargo clippy -- -D warnings` and `cargo fmt --check` are part of the
+  definition of done; warnings are not "for later".
+- Performance tests (NFR-003) are measurements recorded manually in Phase 1;
+  automated benchmarking (`criterion`) enters only if there is a regression
+  that justifies it.
+- Fuzzing (e.g., `cargo-fuzz`) is recommended for format analyzers in a later
+  phase; a crash result/artifact becomes a regression test.
 
-## 8. Definição de pronto para uma entrega
+## 8. Definition of done for a delivery
 
-1. Spec/ADR atualizados antes ou junto do código.
-2. Testes escritos e verdes; falha reproduzida antes da correção quando é bug.
-3. `fmt`, `clippy -D warnings`, `test --locked` e `build --release --locked`
-   executados e registrados.
-4. Testes de segurança aplicáveis adicionados.
-5. Documentação sincronizada (`README`, specs, `TECH_STACK` se dependência
-   mudou, `CHANGELOG`).
-6. Limitações e o que não foi verificado ditos com todas as letras.
+1. Spec/ADR updated before or together with the code.
+2. Tests written and green; failure reproduced before the fix when it is a bug.
+3. `fmt`, `clippy -D warnings`, `test --locked`, and `build --release --locked`
+   run and recorded.
+4. Applicable security tests added.
+5. Documentation synchronized (`README`, specs, `TECH_STACK` if a dependency
+   changed, `CHANGELOG`).
+6. Limitations and what was not verified stated plainly.
+
+## 9. Recorded results
+
+### 2026-12-21 — Phase 1 + HashDB + VirusTotal
+
+Environment: Windows 10 x86_64 (build 19045), Rust/cargo 1.98.0, MSVC Build
+Tools. Commands from §6, run from the repository root:
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0, no warnings |
+| `cargo test --workspace --locked` | exit 0; **104 passed, 0 failed, 0 ignored** |
+| `cargo build --release --locked` | exit 0; `target/release/nethr.exe` 32,455,680 bytes; last full release build 148.8 s (incremental after Gate G0) |
+
+Test breakdown:
+
+| Target | Passed |
+|---|---|
+| `src/` unit tests (`cargo test --lib`) | 44 |
+| `tests/cli_contract.rs` | 22 |
+| `tests/engines_hashdb.rs` | 8 |
+| `tests/engines_virustotal.rs` | 10 |
+| `tests/engines_yara.rs` | 9 |
+| `tests/gate_g0.rs` | 2 |
+| `tests/security_matrix.rs` | 9 |
+| binary unit tests, doc tests | 0 |
+
+Limitations of this run:
+
+- **EICAR end-to-end match not exercised on this host.** Windows Defender
+  real-time protection blocks writing/reading a file that contains the EICAR
+  string (re-checked 2026-12-21). `eicar_rule_compiles_matches_and_maps_metadata`
+  detects this and switches to a benign fallback rule, so it passes on this
+  host without matching EICAR itself; the EICAR rule is still compiled. The
+  test does not print which path ran. A host without real-time blocking (for
+  example Linux CI) exercises the real match.
+- Linux was not run (`specs/001` §11 item 1 is open).
+- `cargo audit` and `cargo deny` were not run (not installed).
+- VirusTotal tests use a local loopback fake HTTP server; no real network or
+  API key was used.
+- No real ClamAV, MCP, HTML, ZIP, script-heuristic, or `rules update` tests
+  exist yet; those features are not implemented.
+- The JSON/Schema contract layer is covered by `tests/cli_contract.rs`; there
+  is no separate `tests/contract_*.rs` file and no generated JSON Schema yet.

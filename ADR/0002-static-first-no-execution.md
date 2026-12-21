@@ -1,45 +1,45 @@
-# ADR-0002 — Análise estática primeiro; nunca executar a amostra
+# ADR-0002 — Static analysis first; never execute the sample
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-O NETHR analisa malware em ambientes de desenvolvimento. Executar amostras no
-host é inaceitável e construir orquestração de VM (como YEMU/CAPE) é um
-projeto à parte, com hipervisor, rede isolada, snapshots e agentes de guest.
-A v0.1 precisa entregar valor real sem essa superfície.
+NETHR analyzes malware in development environments. Executing samples on the
+host is unacceptable, and building VM orchestration (such as YEMU/CAPE) is a
+separate project, with a hypervisor, isolated network, snapshots, and guest
+agents. v0.1 needs to deliver real value without that surface.
 
-## Decisão
+## Decision
 
-- A v0.1 é exclusivamente estática: ler, decodificar, comparar e reportar.
-  Nenhuma amostra é executada, emulada ou interpretada por aplicativo.
-- A sandbox dinâmica é um adaptador externo opt-in de Fase 5, nunca o padrão.
-  Quando existir, fala com um backend isolado já operado (ex.: API de sandbox
-  dedicada), com rede desligada por padrão, snapshot limpo, timeout e
-  relatório separando achados dinâmicos.
-- Nenhum trait, módulo ou comando de sandbox é criado antes dessa fase. A
-  capacidade vive apenas no roadmap e na spec de segurança.
-- Análise dinâmica futura exige threat model dedicado e ADR próprio.
+- v0.1 is exclusively static: read, decode, compare, and report. No sample is
+  executed, emulated, or interpreted by an application.
+- Dynamic sandboxing is an opt-in external adapter in Phase 5, never the
+  default. When it exists, it talks to an already operated isolated backend
+  (e.g., a dedicated sandbox API), with network disabled by default, a clean
+  snapshot, a timeout, and a report separating dynamic findings.
+- No sandbox trait, module, or command is created before that phase. The
+  capability lives only in the roadmap and the security spec.
+- Future dynamic analysis requires a dedicated threat model and its own ADR.
 
-## Consequências
+## Consequences
 
-- Superfície de risco drasticamente menor: sem `Command` para amostras, sem
-  virtualização, sem rede.
-- O veredicto não afirma comportamento em tempo de execução; o relatório
-  declara a limitação (análise puramente estática).
-- Empacotadores/criptografia fortes podem esconder indicadores; isso é uma
-  limitação conhecida, não um bug a compensar com execução acidental.
+- Drastically smaller risk surface: no `Command` for samples, no
+  virtualization, no network.
+- The verdict does not claim runtime behavior; the report states the limitation
+  (purely static analysis).
+- Strong packers/encryption can hide indicators; this is a known limitation,
+  not a bug to compensate for with accidental execution.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Emulador leve embutido (Unicorn/YEMU-like):** complexidade alta, falsos
-  positivos/negativos e superfície de ataque nova; fora de escopo.
-- **QEMU/libvirt embutido:** exige imagens, rede isolada, guest agents e
-  manutenção contínua; melhor como backend externo.
-- **Executar em container:** containers compartilham kernel; não é isolamento
-  suficiente para malware; rejeitado.
+- **Embedded lightweight emulator (Unicorn/YEMU-like):** high complexity, false
+  positives/negatives, and a new attack surface; out of scope.
+- **Embedded QEMU/libvirt:** requires images, isolated networking, guest agents,
+  and continuous maintenance; better as an external backend.
+- **Run in a container:** containers share the kernel; not sufficient isolation
+  for malware; rejected.
 
-## Referências
+## References
 
 - `specs/001-product-scope.md` §5
 - `specs/007-security-and-limits.md` §9

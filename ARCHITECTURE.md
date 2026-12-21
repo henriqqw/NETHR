@@ -1,43 +1,43 @@
-# NETHR — Arquitetura
+# NETHR — Architecture
 
-> Estado: **especificação aprovada para implementação (Fase 0)**. Nenhum
-> módulo de código existe ainda. Este documento descreve a arquitetura
-> planejada e as regras que a implementação deve seguir; o que está previsto
-> para fases futuras está marcado como tal.
+> Status (2026-12-21): **Phase 1 is implemented, with the HashDB and
+> VirusTotal engines**; specs and ADRs are still drafts/proposals pending
+> acceptance. This document describes the architecture as built and the rules
+> the implementation follows; the `mcp` adapter, ClamAV, ZIP/script analyzers,
+> and HTML rendering are planned for later phases and marked as such.
 
-## 1. Visão em uma frase
+## 1. One-sentence view
 
-Um núcleo síncrono de triagem estática que transforma bytes de um arquivo em
-um relatório tipado, com veredicto e cobertura, exposto por dois adaptadores
-finos: CLI e MCP.
+A synchronous static triage core that turns a file's bytes into a typed
+report, with verdict and coverage, exposed by two thin adapters: CLI and MCP.
 
-## 2. Princípios estruturais
+## 2. Structural principles
 
-1. **Um núcleo, dois adaptadores.** CLI e MCP chamam os mesmos casos de uso.
-   Nenhuma regra de análise ou veredicto mora em `cli` ou `mcp`.
-2. **Dados antes de efeitos.** O pipeline produz um modelo tipado
-   (`AnalysisReport`) antes de qualquer renderização/persistência. JSON,
-   Markdown, HTML, texto e saída MCP derivam desse modelo.
-3. **Análise ≠ assinatura.** Analisadores estáticos extraem fatos e
-   anomalias; motores de assinatura comparam com regras/assinaturas. Ambos
-   produzem o mesmo tipo `Finding`.
-4. **Limites como parte do resultado.** Truncamentos e falhas de motor viram
-   `coverage.limitations`, não exceções silenciosas.
-5. **Sem execução.** Não há caminho de código que execute a amostra
+1. **One core, two adapters.** CLI and MCP call the same use cases. No analysis
+   or verdict rule lives in `cli` or `mcp`.
+2. **Data before effects.** The pipeline produces a typed model
+   (`AnalysisReport`) before any rendering/persistence. JSON, Markdown, HTML,
+   text, and MCP output derive from that model.
+3. **Analysis ≠ signature.** Static analyzers extract facts and anomalies;
+   signature engines compare against rules/signatures. Both produce the same
+   `Finding` type.
+4. **Limits as part of the result.** Truncations and engine failures become
+   `coverage.limitations`, not silent exceptions.
+5. **No execution.** No code path executes the sample
    ([ADR-0002](ADR/0002-static-first-no-execution.md)).
-6. **Fronteiras explícitas.** Dependências entre módulos apontam para dentro
-   (`cli`/`mcp` → `app` → `domain`/portas; infraestrutura implementa portas).
+6. **Explicit boundaries.** Module dependencies point inward
+   (`cli`/`mcp` → `app` → `domain`/ports; infrastructure implements ports).
 
-## 3. Camadas e módulos
+## 3. Layers and modules
 
 ```
 ┌───────────────────────────────┐  ┌───────────────────────────────┐
-│ cli (clap, render texto)      │  │ mcp (rmcp, stdio)             │
+│ cli (clap, text render)       │  │ mcp (rmcp, stdio)             │
 └───────────────┬───────────────┘  └───────────────┬───────────────┘
                 │                                  │
                 ▼                                  ▼
 ┌───────────────────────────────────────────────────────────────────┐
-│ app — casos de uso síncronos: ScanService, HashService,           │
+│ app — synchronous use cases: ScanService, HashService,            │
 │ HistoryService, ReportService, EngineService, RulesService        │
 └──────┬───────────────┬───────────────┬───────────────┬────────────┘
        ▼               ▼               ▼               ▼
@@ -45,7 +45,7 @@ finos: CLI e MCP.
 │ analysis   │  │ engines    │  │ verdict    │  │ storage / report   │
 │ identify   │  │ yara_x     │  │ policy     │  │ sqlite, json/md/   │
 │ hash       │  │ clamav     │  │ coverage   │  │ html/text          │
-│ pe / elf   │  │ hashlist   │  │ reasons    │  │                    │
+│ pe / elf   │  │ hashdb/vt  │  │ reasons    │  │                    │
 │ strings    │  └────────────┘  └────────────┘  └────────────────────┘
 │ zip/script │
 └────────────┘
@@ -53,117 +53,122 @@ finos: CLI e MCP.
        └───────────────┴───────┬───────┴───────────────┘
                                │
                     ┌──────────┴──────────┐
-                    │ domain — tipos puros│
+                    │ domain — pure types │
                     │ Finding, Verdict,   │
                     │ AnalysisReport,     │
                     │ FormatId, Error     │
                     └─────────────────────┘
-     transversais: config · security (limites, paths, sanitização) · logging
+     cross-cutting: config · security (limits, paths, sanitization) · logging
 ```
 
-| Módulo | Responsabilidade | Depende de |
+The diagram shows the logical layers. The implemented source modules
+(`src/*.rs` and `src/*/`) and their actual internal imports are:
+
+| Module | Responsibility | Depends on (internal) |
 |---|---|---|
-| `domain` | tipos puros e enums de contrato (`Finding`, `Severity`, `Verdict`, `AnalysisReport`, `EngineStatus`, `NethrError`); sem I/O | — |
-| `analysis` | identificação de formato, hash em streaming, extração de metadados/indicadores, analisadores PE/ELF/strings e, em fases seguintes, ZIP/script/documentos | `domain`, `security` |
-| `engines` | contrato de motor + implementações YARA-X, ClamAV (Fase 2), hashlist (Fase 2); compilação/carga de regras | `domain`, `security` |
-| `verdict` | política versionada de veredicto e consolidação da cobertura | `domain` |
-| `report` | renderizadores JSON (via serde), Markdown, HTML (Fase 2), texto; escaping/sanitização | `domain` |
-| `storage` | SQLite: schema, migrações, gravação transacional, consultas de histórico | `domain` |
-| `security` | parsing/validação de limites, política de caminhos, sanitização de terminal, guardas de arquivo | `domain` |
-| `config` | TOML, env, defaults, resolução de home; validação de chaves | `security`/`domain` tipos de config |
-| `app` | orquestração dos casos de uso; seleção de motores; composição; nenhum clap/serde de apresentação | módulos acima |
-| `cli` | definição clap, mapeamento de erro → exit code, renderização em stdout, `--output` | `app`, `report`, `storage` (só composição) |
-| `mcp` | `rmcp` server, validação de roots, chamadas via `spawn_blocking`, serialização de varreduras | `app`, `security` |
+| `error` | `NethrError`: stable error codes, messages, details, exit class | — |
+| `domain` | pure types and contract enums (`Finding`, `Severity`, `Verdict`, `AnalysisReport`, `EngineStatus`, …); no I/O | `error` |
+| `security` | path policy (ADS/device paths), terminal sanitization, file guards | `error` |
+| `config` | TOML, env, defaults, home resolution, limits; unknown-key validation | `error` |
+| `analyze` | format identification, strings, indicators, PE/ELF analyzers (`identify`, `strings`, `indicators`, `pe`, `elf`); ZIP/script/documents in later phases | `config`, `domain`, `security` |
+| `engines` | engine selection/status + YARA-X (`yara`), HashDB (`hashdb`), VirusTotal (`virustotal`); ClamAV reported `unavailable` until Phase 2 | `config`, `domain`, `error`, `security` |
+| `verdict` | versioned verdict policy and coverage consolidation | `domain` |
+| `pipeline` | per-file analysis orchestration: identify → hash → analyzers → engines → verdict | `analyze`, `config`, `domain`, `engines`, `error`, `security`, `verdict` |
+| `storage` | SQLite: schema, migrations, transactional writes, history queries | `domain`, `error` |
+| `report` | JSON (via serde), Markdown, and text renderers; escaping/sanitization; HTML in Phase 2 | `domain`, `error`, `security` |
+| `app` | use cases (scan/batch, hash, history, report, engine status); path walking; composition | `config`, `domain`, `engines`, `error`, `pipeline`, `security`, `storage`, `verdict` |
+| `cli` | clap definition, error → exit code mapping, stdout rendering, atomic `--output` | `app`, `config`, `domain`, `error`, `report`, `security` |
+| `mcp` | **Phase 3, not implemented:** `rmcp` server, root validation, calls via `spawn_blocking`, scan serialization | `app`, `security` |
 
-Regras de dependência:
+Dependency rules:
 
-- `domain` não importa nenhum outro módulo interno e não faz I/O.
-- `analysis` e `engines` não importam `storage`, `report`, `cli` ou `mcp`.
-- `cli` e `mcp` não duplicam regra de negócio; apenas validam entrada de
-  transporte, chamam `app` e formatam a saída.
-- `mcp` é o único módulo que depende de Tokio; o restante é síncrono.
+- `domain` imports only `error` and performs no I/O.
+- `analyze` and `engines` do not import `storage`, `report`, `cli`, or `mcp`.
+- `cli` and `mcp` do not duplicate business logic; they only validate transport
+  input, call `app`, and format output.
+- `mcp` is the only module that depends on Tokio; the rest is synchronous.
 
-## 4. Fluxo de uma análise
-
-```
-entrada (caminho)
-  → security::resolve (regular? dentro do limite? política de path?)
-  → analysis::identify (conteúdo, não extensão)
-  → analysis::hash (SHA-256/SHA-1/MD5 em streaming)
-  → analysis::analyzers[formato] (lê até LIM-002 bytes)
-  → engines::selected (YARA-X; ClamAV/hashlist em Fase 2)
-  → verdict::consolidate (findings + cobertura → veredicto + razões)
-  → storage::save (transação única; snapshot JSON + índices)   [se não --no-store]
-  → report::render (texto | JSON | Markdown | HTML)
-```
-
-Detalhes normativos em [specs/002](specs/002-analysis-pipeline.md) e
-[specs/003](specs/003-cli-contract.md). O orquestrador (`app::ScanService`)
-recebe dependências por composição (motores construídos a partir da config) e
-não conhece clap, SQLite ou rmcp.
-
-### 4.1 Seleção de motores
-
-`--engines auto|none|LIST` é resolvido em `app`:
-
-- `auto`: motores habilitados que o probe reporta disponíveis.
-- `none`: lista vazia.
-- `LIST`: exatamente os nomeados; indisponível vira limitação.
-
-Cada motor produz uma entrada de `coverage.checks`; o veredicto é calculado
-por `verdict` sem conhecer implementações concretas.
-
-### 4.2 Erros
-
-`NethrError` (em `domain`) carrega `code`, `message`, `details` e a classe de
-saída (operacional/uso/política). `cli` mapeia para exit codes 1/2/4 e para o
-envelope JSON de erro. `mcp` mapeia para `CallToolResult { isError: true }`.
-Erros inesperados viram `E_INTERNAL` com log em stderr; nenhum backtrace em
-stdout.
-
-### 4.3 Concorrência
-
-- CLI: um processo, um fluxo, síncrono.
-- MCP: Tokio para o transporte; cada chamada de caso de uso roda em
-  `spawn_blocking`. Varreduras são serializadas por um semáforo/mutex; hash e
-  consultas podem rodar em paralelo. SQLite usa `busy_timeout`; escritas são
-  curtas e transacionais.
-- Sem pool de threads custom no núcleo na v0.1; paralelismo de lote fica
-  para quando houver medição que o justifique (YAGNI).
-
-## 5. Extensibilidade
-
-### 5.1 Novo analisador de formato
-
-1. Spec/atualização de 002 (formato, campos, limites, findings, testes).
-2. Tipo de saída em `domain` + função em `analysis` com o mesmo contrato
-   (`analyze(&[u8]) -> Result<AnalyzerOutput, AnalyzerError>` ou equivalente).
-3. Regra de identificação por conteúdo e registro no despachante.
-4. Testes: fixture benigna, truncada, malformada, limite e determinismo.
-5. Nenhuma dependência de motor ou storage dentro do analisador.
-
-### 5.2 Novo motor de assinatura
-
-1. Implementar o contrato de motor em `engines` (probe, scan, describe).
-2. Mapear saída bruta para `Finding` conforme spec 002 §5.
-3. Registrar nome estável, seleção e status; testes de contrato e de falha
-   (timeout, erro, indisponível).
-4. Nunca executar a amostra nem mover parsing de saída para `cli`/`mcp`.
-
-### 5.3 Novo renderizador
-
-Implementar contra o modelo `AnalysisReport`; nunca reconsultar banco ou
-reler amostra. Escaping é responsabilidade do renderizador; teste de
-injection obrigatório.
-
-## 6. Estrutura planejada do repositório
+## 4. Analysis flow
 
 ```
-ScannerCLI/                      (nome do diretório local; produto: NETHR)
-├── Cargo.toml                   (Fase 1)
-├── Cargo.lock                   (Fase 1; commitado)
+input (path)
+  → security::resolve (regular? within limit? path policy?)
+  → analysis::identify (content, not extension)
+  → analysis::hash (SHA-256/SHA-1/MD5 streaming)
+  → analysis::analyzers[format] (reads up to LIM-002 bytes)
+  → engines::selected (YARA-X, HashDB, VirusTotal; ClamAV in Phase 2)
+  → verdict::consolidate (findings + coverage → verdict + reasons)
+  → storage::save (single transaction; JSON snapshot + indexes)   [unless --no-store]
+  → report::render (text | JSON | Markdown | HTML)
+```
+
+Normative details in [specs/002](specs/002-analysis-pipeline.md) and
+[specs/003](specs/003-cli-contract.md). The orchestrator (`app::ScanService`)
+receives dependencies by composition (engines built from config) and does not
+know clap, SQLite, or rmcp.
+
+### 4.1 Engine selection
+
+`--engines auto|none|LIST` is resolved in `app`:
+
+- `auto`: enabled engines that the probe reports as available. VirusTotal is
+  used in `auto` only when enabled via configuration with an API key present;
+  its lookup is opt-in and hash-only.
+- `none`: empty list.
+- `LIST`: exactly the named ones; unavailable becomes a limitation.
+
+Each engine produces a `coverage.checks` entry; the verdict is calculated by
+`verdict` without knowing concrete implementations.
+
+### 4.2 Errors
+
+`NethrError` (in `domain`) carries `code`, `message`, `details`, and the output
+class (operational/usage/policy). `cli` maps to exit codes 1/2/4 and to the JSON
+error envelope. `mcp` maps to `CallToolResult { isError: true }`. Unexpected
+errors become `E_INTERNAL` with a log to stderr; no backtrace to stdout.
+
+### 4.3 Concurrency
+
+- CLI: one process, one flow, synchronous.
+- MCP: Tokio for transport; each use-case call runs in `spawn_blocking`. Scans
+  are serialized by a semaphore/mutex; hashing and queries may run in parallel.
+  SQLite uses `busy_timeout`; writes are short and transactional.
+- No custom thread pool in the core in v0.1; batch parallelism waits until
+  measurements justify it (YAGNI).
+
+## 5. Extensibility
+
+### 5.1 New format analyzer
+
+1. Spec/update 002 (format, fields, limits, findings, tests).
+2. Output type in `domain` + function in `analysis` with the same contract
+   (`analyze(&[u8]) -> Result<AnalyzerOutput, AnalyzerError>` or equivalent).
+3. Content-based identification rule and dispatch registration.
+4. Tests: benign fixture, truncated, malformed, limit, and determinism.
+5. No engine or storage dependency inside the analyzer.
+
+### 5.2 New signature engine
+
+1. Implement the engine contract in `engines` (probe, scan, describe).
+2. Map raw output to `Finding` per spec 002 §5.
+3. Register stable name, selection, and status; contract and failure tests
+   (timeout, error, unavailable).
+4. Never execute the sample or move output parsing into `cli`/`mcp`.
+
+### 5.3 New renderer
+
+Implement against the `AnalysisReport` model; never re-query the database or
+re-read the sample. Escaping is the renderer's responsibility; an injection test
+is mandatory.
+
+## 6. Planned repository structure
+
+```
+ScannerCLI/                      (local directory name; product: NETHR)
+├── Cargo.toml                   (Phase 1)
+├── Cargo.lock                   (Phase 1; committed)
 ├── src/
-│   ├── main.rs                  (binário nethr)
+│   ├── main.rs                  (nethr binary)
 │   ├── lib.rs                   (#![forbid(unsafe_code)])
 │   ├── cli/
 │   ├── app/
@@ -176,12 +181,12 @@ ScannerCLI/                      (nome do diretório local; produto: NETHR)
 │   ├── config/
 │   ├── security/
 │   └── mcp/
-├── tests/                       (integração CLI, contrato JSON/MCP, segurança)
-├── fixtures/                    (arquivos sintéticos gerados/commitados)
-├── schemas/                     (JSON Schema gerado, Fase 1/3)
-├── specs/                       (esta especificação)
+├── tests/                       (CLI, JSON/MCP contract, security integration)
+├── fixtures/                    (synthetic files generated/committed)
+├── schemas/                     (generated JSON Schema, Phase 1/3)
+├── specs/                       (this specification)
 ├── ADR/
-├── docs/                        (pesquisa, guias internos)
+├── docs/                        (research, internal guides)
 ├── README.md
 ├── AGENTS.md
 ├── ARCHITECTURE.md
@@ -193,20 +198,22 @@ ScannerCLI/                      (nome do diretório local; produto: NETHR)
 └── ROADMAP.md
 ```
 
-Nenhum diretório de código vazio é criado antes da fase correspondente:
-módulos entram junto com implementação, testes e documentação.
+No empty code directory is created before the corresponding phase: modules
+arrive together with implementation, tests, and documentation.
 
-## 7. Decisões que moldam a arquitetura
+## 7. Decisions that shape the architecture
 
-- [ADR-0001](ADR/0001-modular-monolith-single-crate.md) — monolito modular
-- [ADR-0002](ADR/0002-static-first-no-execution.md) — estático primeiro
-- [ADR-0003](ADR/0003-yara-x-engine.md) — YARA-X em processo
-- [ADR-0004](ADR/0004-clamav-external-engine.md) — ClamAV externo
+- [ADR-0001](ADR/0001-modular-monolith-single-crate.md) — modular monolith
+- [ADR-0002](ADR/0002-static-first-no-execution.md) — static first
+- [ADR-0003](ADR/0003-yara-x-engine.md) — YARA-X in-process
+- [ADR-0004](ADR/0004-clamav-external-engine.md) — external ClamAV
 - [ADR-0005](ADR/0005-binary-parsing-pure-rust-lief-deferred.md) — goblin;
-  LIEF adiado
+  LIEF deferred
 - [ADR-0006](ADR/0006-sqlite-rusqlite.md) — SQLite + snapshot
-- [ADR-0007](ADR/0007-json-first-cli-contract.md) — contrato JSON-first
-- [ADR-0008](ADR/0008-verdict-model.md) — veredicto com cobertura
-- [ADR-0009](ADR/0009-mcp-rmcp-stdio-first.md) — MCP stdio com roots
-- [ADR-0010](ADR/0010-archive-handling.md) — archives sem extração
-- [ADR-0011](ADR/0011-config-and-paths.md) — home/config/escrita atômica
+- [ADR-0007](ADR/0007-json-first-cli-contract.md) — JSON-first contract
+- [ADR-0008](ADR/0008-verdict-model.md) — verdict with coverage
+- [ADR-0009](ADR/0009-mcp-rmcp-stdio-first.md) — MCP stdio with roots
+- [ADR-0010](ADR/0010-archive-handling.md) — archives without extraction
+- [ADR-0011](ADR/0011-config-and-paths.md) — home/config/atomic writes
+- [ADR-0012](ADR/0012-hashdb-and-virustotal.md) — mandatory local HashDB and
+  opt-in VirusTotal SHA-256 lookup

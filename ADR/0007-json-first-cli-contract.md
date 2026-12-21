@@ -1,51 +1,51 @@
-# ADR-0007 — Contrato JSON-first, erros estruturados e exit codes
+# ADR-0007 — JSON-first contract, structured errors, and exit codes
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-O consumidor principal inclui agentes de IA e scripts. Texto humano é
-ambíguo e frágil de parsear; erros precisam ser classificado sem capturar
-stderr; o mesmo contrato deve servir CLI, persistência e MCP.
+The main consumer includes AI agents and scripts. Human text is ambiguous and
+fragile to parse; errors must be classified without capturing stderr; the same
+contract must serve CLI, persistence, and MCP.
 
-## Decisão
+## Decision
 
-- Tipos Rust (`serde`) são a fonte de verdade dos modelos; JSON é o contrato
-  de máquina. Markdown/HTML/texto são renderizações do mesmo modelo.
-- Envelope uniforme `{ "schema_version": 1, "kind": "...", "data": ... }`;
-  erros usam `{ "schema_version": 1, "kind": "error", "error": { code,
+- Rust types (`serde`) are the source of truth for models; JSON is the machine
+  contract. Markdown/HTML/text are renderings of the same model.
+- Uniform envelope `{ "schema_version": 1, "kind": "...", "data": ... }`;
+  errors use `{ "schema_version": 1, "kind": "error", "error": { code,
   message, details } }`.
-- Em `--format json`, stdout contém exatamente um documento (resultado ou
-  erro); logs e diagnóstico vão para stderr. O processo usa exit codes
-  estáveis: 0 resultado, 1 erro operacional, 2 uso inválido, 3 `--fail-on`
-  atingido, 4 política/limite.
-- Códigos de erro são uma lista fechada na spec 003; novos códigos exigem
-  atualização da spec e teste.
-- `schemars` gera JSON Schema para as entradas/saídas das ferramentas MCP e
-  para validação de contrato; snapshots de schema são verificados em teste.
-- Mudança incompatível incrementa `schema_version`; campos opcionais novos
-  não incrementam.
-- `--fail-on` dá controle explícito de exit code por veredicto; o default
-  `never` mantém 0 para análise concluída.
+- In `--format json`, stdout contains exactly one document (result or error);
+  logs and diagnostics go to stderr. The process uses stable exit codes: 0
+  result, 1 operational error, 2 invalid usage, 3 `--fail-on` reached, 4
+  policy/limit.
+- Error codes are a closed list in spec 003; new codes require updating the
+  spec and a test.
+- `schemars` generates JSON Schema for MCP tool inputs/outputs and for contract
+  validation; schema snapshots are verified in tests.
+- An incompatible change increments `schema_version`; new optional fields do
+  not increment it.
+- `--fail-on` gives explicit control over the exit code by verdict; the default
+  `never` keeps 0 for a completed analysis.
 
-## Consequências
+## Consequences
 
-- Agentes não precisam parsear humano; testes de contrato são diretos.
-- Todo comando novo precisa definir modelo, erros e exit codes antes de
-  codar (SDD).
-- Renderizações humanas podem evoluir sem quebrar automação, desde que o JSON
-  permaneça compatível.
+- Agents do not need to parse human text; contract tests are direct.
+- Every new command must define its model, errors, and exit codes before coding
+  (SDD).
+- Human renderings can evolve without breaking automation, as long as JSON
+  remains compatible.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **JSON ad hoc por comando:** inconsistência e retrabalho com MCP; rejeitado.
-- **Só texto com `--json` opcional:** o JSON vira cidadão de segunda classe;
-  rejeitado.
-- **Exit code = veredicto sempre (estilo LMD):** força o chamador que quer o
-  relatório a tratar "malicioso" como erro; `--fail-on` explícito é melhor.
+- **Ad hoc JSON per command:** inconsistency and rework with MCP; rejected.
+- **Text only with optional `--json`:** JSON becomes a second-class citizen;
+  rejected.
+- **Exit code = verdict always (LMD style):** forces a caller that wants the
+  report to treat "malicious" as an error; explicit `--fail-on` is better.
 
-## Referências
+## References
 
 - `specs/003-cli-contract.md`
-- LMD JSON v1.2 e exit codes (`docs/RESEARCH.md`)
+- LMD JSON v1.2 and exit codes (`docs/RESEARCH.md`)
 - ThreatFlux file-scanner (JSON + MCP)

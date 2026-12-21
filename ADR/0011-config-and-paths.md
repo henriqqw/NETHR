@@ -1,56 +1,56 @@
-# ADR-0011 — Home, configuração TOML e escrita atômica
+# ADR-0011 — Home, TOML configuration, and atomic writes
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-CLI e MCP precisam concordar sobre onde ficam banco, regras e configuração
-sem criar estado global escondido. Testes precisam rodar isolados e não
-tocar os dados reais do usuário. O usuário precisa sobrepor defaults sem
-editar arquivos do sistema.
+CLI and MCP need to agree on where the database, rules, and configuration live
+without creating hidden global state. Tests need to run isolated and not touch
+the user's real data. The user needs to override defaults without editing
+system files.
 
-## Decisão
+## Decision
 
-- Resolução do home: `--home` > `NETHR_HOME` > diretório local de dados da
-  plataforma (`directories`: `data_local_dir()/nethr` no Windows; XDG no
-  Linux). Testes usam `tempfile` + `NETHR_HOME`.
-- Estrutura: `<home>/nethr.db`, `<home>/rules/{active.json,sets/...}`,
-  `<home>/logs/` opcional. Relatórios renderizados não são persistidos em
-  `<home>`; `--output` escreve onde o usuário pedir.
-- Configuração: `--config` > `NETHR_CONFIG` > `<home>/config.toml` >
-  defaults, em TOML (`toml` crate 1.2.3). Precedência por chave: flag CLI >
-  ambiente > arquivo > default.
-- Chave desconhecida no arquivo é erro (`E_CONFIG`) — falha cedo contra typo.
-  Valores inválidos idem. O arquivo de exemplo vive em `specs/007` §6 e no
-  README quando a implementação existir.
-- Escrita de arquivo do usuário (`--output`): temporário no mesmo diretório +
-  sync + rename; sobrescrita exige `--force`. Banco e regras são escritos
-  apenas em `<home>`.
-- Logs vão para stderr por padrão; `NETHR_LOG`/`--verbose` ajustam filtro.
-  Sem arquivo de log rotativo na v0.1.
-- Nenhuma variável de ambiente por chave de configuração na v0.1.
+- Home resolution: `--home` > `NETHR_HOME` > platform local data directory
+  (`directories`: `data_local_dir()/nethr` on Windows; XDG on Linux). Tests use
+  `tempfile` + `NETHR_HOME`.
+- Layout: `<home>/nethr.db`, `<home>/rules/{active.json,sets/...}`,
+  `<home>/logs/` optional. Rendered reports are not persisted under `<home>`;
+  `--output` writes where the user requests.
+- Configuration: `--config` > `NETHR_CONFIG` > `<home>/config.toml` > defaults,
+  in TOML (`toml` crate 1.2.3). Precedence per key: CLI flag > environment >
+  file > default.
+- An unknown key in the file is an error (`E_CONFIG`) — fail early against
+  typos. Invalid values likewise. The example file lives in `specs/007` §6 and
+  in the README when the implementation exists.
+- User file writes (`--output`): temporary file in the same directory + sync +
+  rename; overwrite requires `--force`. Database and rules are written only
+  under `<home>`.
+- Logs go to stderr by default; `NETHR_LOG`/`--verbose` adjust the filter. No
+  rotating log file in v0.1.
+- No environment variable per configuration key in v0.1.
 
-## Consequências
+## Consequences
 
-- Isolamento de testes e previsibilidade para agentes.
-- Um `--home` vazio cria banco/estrutura sob demanda; a ausência de config
-  não é erro.
-- Usuário que quiser config global usa arquivo em `<home>`; por projeto, usa
+- Test isolation and predictability for agents.
+- An empty `--home` creates the database/structure on demand; a missing config
+  is not an error.
+- A user who wants global config uses a file under `<home>`; per project, uses
   `--config`/`NETHR_CONFIG`.
-- `directories` é dependência pequena; evita reinventar regras de paths do
-  Windows/Linux.
+- `directories` is a small dependency; it avoids reinventing Windows/Linux path
+  rules.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Config em JSON/YAML:** TOML é mais legível e já padrão em ecossistema
-  Rust; YAML traria mais ambiguidade/parser; rejeitado.
-- **Banco no diretório atual:** polui projetos e dificulta o MCP (cwd
-  variável); rejeitado.
-- **Variáveis de ambiente para tudo:** difícil de descobrir/auditar; flags e
-  arquivo bastam.
-- **Ignorar chaves desconhecidas:** mascara erros de digitação; rejeitado.
+- **Config in JSON/YAML:** TOML is more readable and already standard in the
+  Rust ecosystem; YAML would bring more ambiguity/parser; rejected.
+- **Database in the current directory:** pollutes projects and makes MCP harder
+  (variable cwd); rejected.
+- **Environment variables for everything:** hard to discover/audit; flags and
+  file are enough.
+- **Ignore unknown keys:** masks typos; rejected.
 
-## Referências
+## References
 
 - `specs/007-security-and-limits.md` §6
 - `specs/005-storage-and-reports.md` §1

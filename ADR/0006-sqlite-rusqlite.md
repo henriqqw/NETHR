@@ -1,52 +1,52 @@
-# ADR-0006 — SQLite via rusqlite bundled e snapshot do relatório
+# ADR-0006 — SQLite via bundled rusqlite and report snapshot
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-O NETHR precisa de histórico consultável, persistência local sem serviço e
-build simples em Windows/Linux. O histórico inclui o relatório completo, que
-evolui com o schema; consultas necessárias na v0.1 são listagem recente,
-filtro por veredicto e (futuro) busca por hash/caminho.
+NETHR needs a queryable history, local persistence without a service, and a
+simple build on Windows/Linux. The history includes the full report, which
+evolves with the schema; queries needed in v0.1 are recent listing, filtering
+by verdict, and (future) search by hash/path.
 
-## Decisão
+## Decision
 
-- SQLite embutido via `rusqlite` **0.44.0** com feature `bundled`; sem
-  dependência de biblioteca SQLite do sistema.
-- Acesso síncrono; uma conexão de escrita por processo; WAL, `foreign_keys`,
+- Embedded SQLite via `rusqlite` **0.44.0** with the `bundled` feature; no
+  dependency on a system SQLite library.
+- Synchronous access; one write connection per process; WAL, `foreign_keys`,
   `busy_timeout = 5000`.
-- Migrações com `PRAGMA user_version`; banco mais novo que o binário falha
-  com `E_STORAGE`, nunca é rebaixado.
-- **Uma fonte de verdade por análise:** o relatório canônico serializado em
-  `analyses.report_json`. Colunas de índice (id, data, sha256, veredicto,
-  cobertura, caminho) são derivadas do snapshot e verificadas em teste. Não há
-  tabelas normalizadas de findings/checks.
-- Escrita de uma análise em transação única; `--no-store` pula persistência.
-- `nethr report <id>` lê o snapshot e renderiza; não reanalisa.
-- Retenção: sem expurgo automático na v0.1.
+- Migrations with `PRAGMA user_version`; a database newer than the binary fails
+  with `E_STORAGE` and is never downgraded.
+- **One source of truth per analysis:** the canonical report serialized into
+  `analyses.report_json`. Index columns (id, date, sha256, verdict, coverage,
+  path) are derived from the snapshot and verified in tests. There are no
+  normalized findings/checks tables.
+- Writing an analysis in a single transaction; `--no-store` skips persistence.
+- `nethr report <id>` reads the snapshot and renders it; it does not reanalyze.
+- Retention: no automatic purge in v0.1.
 
-## Consequências
+## Consequences
 
-- Um arquivo local, backup trivial, sem servidor.
-- Requer compilador C para o SQLite no build (MSVC Build Tools no Windows);
-  já era necessário para `rusqlite`, não muda a decisão de toolchain.
-- O snapshot cresce com limites de findings/evidência; o expurgo futuro
-  precisa de spec.
-- Consultas analíticas complexas sobre findings usam `json_extract`; se o
-  histórico crescer, normalizar depois é uma migração, não uma mudança de
-  contrato externo.
+- One local file, trivial backup, no server.
+- Requires a C compiler for SQLite at build time (MSVC Build Tools on Windows);
+  this was already required for `rusqlite` and does not change the toolchain
+  decision.
+- The snapshot grows with findings/evidence limits; future purging needs a
+  spec.
+- Complex analytical queries over findings use `json_extract`; if the history
+  grows, normalizing later is a migration, not an external contract change.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **`sqlx` assíncrono:** runtime async no núcleo síncrono e complexidade de
-  macro/compilador; rejeitado.
-- **Diesel:** ORM e dependências pesadas para 2–3 tabelas; rejeitado.
-- **Arquivos JSON por análise:** simples, mas sem índice/consulta e com
-  corrupção parcial; rejeitado.
-- **Só tabelas normalizadas:** exige reconstruir o relatório e migrar várias
-  tabelas a cada campo novo; o snapshot é mais estável.
+- **Async `sqlx`:** async runtime in the synchronous core and macro/compiler
+  complexity; rejected.
+- **Diesel:** ORM and heavy dependencies for 2–3 tables; rejected.
+- **JSON files per analysis:** simple, but without indexing/querying and with
+  partial corruption; rejected.
+- **Only normalized tables:** requires reconstructing the report and migrating
+  several tables for every new field; the snapshot is more stable.
 
-## Referências
+## References
 
 - https://sqlite.org/
 - https://crates.io/crates/rusqlite/0.44.0

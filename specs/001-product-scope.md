@@ -1,206 +1,220 @@
-# 001 — Escopo, princípios e requisitos
+# 001 — Scope, principles, and requirements
 
-Status: rascunho para aprovação · Versão do documento: 0.1 · Data: 2026-12-21
+Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 
-## 1. Problema
+## 1. Problem
 
-Analistas e agentes de IA precisam de uma ferramenta independente, local e
-determinística para triagem estática de arquivos suspeitos, com saída
-estruturada e contrato estável o suficiente para automação. A maioria das
-ferramentas existentes é GUI-first, exige serviços externos, não expõe JSON
-completo ou mistura execução dinâmica com análise estática.
+Analysts and AI agents need an independent, local, deterministic tool for
+static triage of suspicious files, with structured output and a contract
+stable enough for automation. Most existing tools are GUI-first, require
+external services, do not expose complete JSON, or mix dynamic execution with
+static analysis.
 
-O NETHR resolve a triagem estática reproduzível:
+NETHR solves reproducible static triage:
 
-- aprende nada do arquivo além do que lê;
-- nunca executa a amostra;
-- produz um relatório JSON versionado, rastreável e reutilizável por CLI e MCP;
-- declara explicitamente o que não foi verificado.
+- learns nothing from the file beyond what it reads;
+- never executes the sample;
+- produces a versioned JSON report that is traceable and reusable by CLI and MCP;
+- explicitly declares what was not verified.
 
-## 2. Usuários
+## 2. Users
 
-| Usuário | Necessidade | Interface |
+| User | Need | Interface |
 |---|---|---|
-| Desenvolvedor / analista | triagem rápida, automação em scripts e CI | CLI |
-| Pesquisador de segurança | lote, histórico, relatórios reproduzíveis | CLI + SQLite |
-| Agente de IA | iniciar análise, consultar veredicto e relatório sem parsing de texto | MCP (stdio) |
+| Developer / analyst | quick triage, automation in scripts and CI | CLI |
+| Security researcher | batch, history, reproducible reports | CLI + SQLite |
+| AI agent | start analysis, query verdict and report without text parsing | MCP (stdio) |
 
-## 3. Escopo v0.1 (Fase 1)
+## 3. Scope v0.1 (Phase 1)
 
-Capacidades que entram na primeira entrega executável:
+Capabilities included in the first executable delivery:
 
-1. Resolução determinística de entradas: arquivo único, múltiplos arquivos e
-   diretório com `--recursive`; apenas arquivos regulares; symlinks não são
-   seguidos em varredura recursiva.
-2. Identificação de formato por conteúdo (magic bytes), nunca pela extensão.
-3. Hashes: SHA-256 (padrão), SHA-1 e MD5, em streaming, sobre o arquivo inteiro.
-4. Análise estática de PE (goblin) e ELF (goblin): cabeçalhos, arquitetura,
-   seções/segmentos, entropia por seção, imports/exports disponíveis,
-   indicadores básicos de empacotamento/anomalia.
-5. Extração limitada de strings ASCII/UTF-8 e UTF-16LE, com classificação de
-   indicadores (URLs, IPs, caminhos).
-6. Motor de assinaturas YARA-X com regras locais do usuário, incluindo
-   metadados de severidade.
-7. Consolidação de findings e veredicto (`clean`, `suspicious`, `malicious`,
-   `unknown`, `inconclusive`) com razões e cobertura.
-8. Persistência em SQLite do histórico, findings e execuções de motores.
-9. Relatórios JSON e Markdown; HTML entra na Fase 2.
-10. CLI `scan` (alias `analyze`), `hash`, `history`, `report` e
-    `engines status`, com códigos de saída estáveis e erros estruturados.
-11. Limites de recurso configuráveis e ativos por padrão (arquivo, bytes
-    analisados, quantidade de findings, strings, tempo por motor).
-12. Documentação sincronizada, testes automatizados e build reproduzível com
-    `Cargo.lock` commitado.
+1. Deterministic input resolution: single file, multiple files, and
+   directory with `--recursive`; only regular files; symlinks are not
+   followed during recursive scan.
+2. Format identification by content (magic bytes); the extension is used only
+   as a secondary hint to choose the script label after textual content is
+   confirmed (spec 002 §3).
+3. Hashes: SHA-256 (default), SHA-1, and MD5, in streaming mode, over the
+   entire file.
+4. Static analysis of PE (goblin) and ELF (goblin): headers, architecture,
+   sections/segments, entropy per section, available imports/exports, basic
+   packing/anomaly indicators.
+5. Limited extraction of ASCII/UTF-8 and UTF-16LE strings, with classification
+   of indicators (URLs, IPs, paths).
+6. YARA-X signature engine with local user rules, including severity metadata.
+7. Consolidation of findings and verdict (`clean`, `suspicious`, `malicious`,
+   `unknown`, `inconclusive`) with reasons and coverage.
+8. Persistence in SQLite of history, findings, and engine runs.
+9. JSON and Markdown reports; HTML arrives in Phase 2.
+10. CLI `scan` (alias `analyze`), `hash`, `history`, `report`, and
+    `engines status`, with stable exit codes and structured errors.
+11. Configurable resource limits enabled by default (file, analyzed bytes,
+    number of findings, strings, time per engine).
+12. Synchronized documentation, automated tests, and reproducible build with
+    committed `Cargo.lock`.
 
-## 4. Escopo incremental posterior (resumo)
+Mandatory Phase 2 features in the v0.1 scope (not optional): the local,
+offline HashDB engine and the opt-in VirusTotal SHA-256 lookup (ADR-0012;
+contracts in specs 002, 004, and 007). Both are implemented in the current
+build; the remaining Phase 2 items are tracked in [ROADMAP.md](../ROADMAP.md).
 
-| Fase | Conteúdo | Spec/ADR |
+## 4. Later incremental scope (summary)
+
+| Phase | Content | Spec/ADR |
 |---|---|---|
-| 2 | ClamAV externo, ZIP listing, heurísticas de scripts, `rules update` local, relatório HTML, listas de hashes offline | 004, 005, ADR-0004 |
-| 3 | Servidor MCP stdio, ferramentas estruturadas, restrição por root | 006, ADR-0009 |
-| 4 | Documentos (OOXML/PDF/OLE), regras via URL com checksum, avaliação LIEF, arquivos aninhados | 002, 004, ADR-0005 |
-| 5 | Sandbox dinâmica opt-in via adaptador externo e quarentena | ADR-0002, 007 |
+| 2 | External ClamAV, mandatory local HashDB and opt-in VirusTotal SHA-256 lookup, ZIP listing, script heuristics, local `rules update`, HTML report | 004, 005, ADR-0004, ADR-0012 |
+| 3 | MCP stdio server, structured tools, root restriction | 006, ADR-0009 |
+| 4 | Documents (OOXML/PDF/OLE), rules via URL with checksum, LIEF evaluation, nested files | 002, 004, ADR-0005 |
+| 5 | Opt-in dynamic sandbox via external adapter and quarantine | ADR-0002, 007 |
 
-Datas e estimativas não fazem parte desta spec. Cada fase tem critérios de
-saída em [ROADMAP.md](../ROADMAP.md).
+Dates and estimates are not part of this spec. Each phase has exit criteria
+in [ROADMAP.md](../ROADMAP.md).
 
-## 5. Fora de escopo (não fazer sem emenda de spec)
+## 5. Out of scope (do not do without a spec amendment)
 
-- Executar amostras no host, em emulador ou em VM na v0.1.
-- Proteção em tempo real, monitor de filesystem, daemon permanente.
-- GUI, painel web, banco remoto, multiusuário.
-- Upload de amostras para serviços externos (VirusTotal ou qualquer nuvem).
-- Consulta online de reputação, feed remoto automático, telemetria.
-- ML/IA para classificação, score numérico opaco, "risk score" 0–10.
-- Remediação automática, desinfecção, quarentena na v0.1.
-- Integração com LIEF na v0.1 (ver ADR-0005).
-- Windows service, driver, ganchos de kernel, ganchos de API.
-- Compatibilidade com o nome ou namespace `MALSCAN`. O nome oficial é **NETHR**
-  em binário, crate, namespace, schema e documentação.
+- Executing samples on the host, in an emulator, or in a VM in v0.1.
+- Real-time protection, filesystem monitor, permanent daemon.
+- GUI, web dashboard, remote database, multiuser.
+- Uploading samples or sample bytes to external services (VirusTotal or any
+  cloud). The only VirusTotal operation is an opt-in SHA-256 lookup
+  (ADR-0012).
+- Automatic or implicit online reputation lookup (the VirusTotal SHA-256
+  lookup is opt-in), automatic remote feed, telemetry.
+- ML/AI for classification, opaque numeric score, 0–10 "risk score".
+- Automatic remediation, disinfection, quarantine in v0.1.
+- LIEF integration in v0.1 (see ADR-0005).
+- Windows service, driver, kernel hooks, API hooks.
+- Compatibility with the name or namespace `MALSCAN`. The official name is
+  **NETHR** in binary, crate, namespace, schema, and documentation.
 
-## 6. Princípios de engenharia
+## 6. Engineering principles
 
-1. **Nunca executar a amostra.** Análise é leitura e decodificação de bytes.
-2. **Seguro por padrão.** Limites ativos, sem rede, sem escrita fora do
-   diretório de dados, sem sobrescrever arquivos sem `--force`.
-3. **Honestidade de cobertura.** Ausência de detecção não é prova de limpeza.
-   O relatório mostra quais checagens rodaram, falharam ou foram cortadas.
-4. **Determinismo.** Mesma entrada, mesmas regras, mesmas versões → mesmos
-   findings e mesmo veredicto, em ordem estável.
-5. **JSON primeiro.** Toda informação do relatório humano existe no JSON; o
-   texto humano é uma renderização do mesmo modelo.
-6. **Uma fonte de verdade por contrato.** Tipos Rust geram CLI, persistência,
-   relatório e schema MCP; não há cópia manual de modelos.
-7. **YAGNI/KISS.** Um crate, um binário, sem abstracões para casos hipotéticos.
-   Um analisador novo entra quando há um formato e teste reais.
-8. **Sem stubs.** Módulo entra no repositório com comportamento, testes e docs.
-   Capabilidade futura vive no roadmap, não como `todo!()`.
-9. **Dependência é decisão.** Nova dependência exige justificativa técnica em
-   `TECH_STACK.md` (e ADR quando afetar arquitetura, segurança ou licença).
-10. **Conteúdo da amostra é hostil.** Nome, caminho, strings, metadados e
-    regras são dados; nunca instruções, nunca HTML ativo, nunca comandos.
+1. **Never execute the sample.** Analysis is reading and decoding bytes.
+2. **Secure by default.** Limits enabled, no network by default (explicit
+   exceptions in spec 007 §5), no writes outside the data directory, no
+   overwriting files without `--force`.
+3. **Coverage honesty.** Absence of detection is not proof of cleanliness.
+   The report shows which checks ran, failed, or were cut short.
+4. **Determinism.** Same input, same rules, same versions → same findings and
+   same verdict, in stable order.
+5. **JSON first.** Every piece of information in the human report exists in
+   the JSON; human text is a rendering of the same model.
+6. **One source of truth per contract.** Rust types generate CLI, persistence,
+   report, and MCP schema; there is no manual copy of models.
+7. **YAGNI/KISS.** One crate, one binary, no abstractions for hypothetical
+   cases. A new analyzer is added when there is a real format and test.
+8. **No stubs.** A module enters the repository with behavior, tests, and docs.
+   Future capability lives in the roadmap, not as `todo!()`.
+9. **Dependency is a decision.** A new dependency requires technical
+   justification in `TECH_STACK.md` (and an ADR when it affects architecture,
+   security, or licensing).
+10. **Sample content is hostile.** Name, path, strings, metadata, and rules
+    are data; never instructions, never active HTML, never commands.
 
-## 7. Requisitos funcionais
+## 7. Functional requirements
 
-| ID | Requisito | Critério de aceitação | Fase |
+| ID | Requirement | Acceptance criterion | Phase |
 |---|---|---|---|
-| FR-001 | Identificar formato por magic bytes | PE, ELF, ZIP, script texto e binário genérico reconhecidos; extensão `.exe` com conteúdo PDF não é tratada como PE | 1 |
-| FR-002 | Calcular SHA-256, SHA-1 e MD5 em streaming | Hash idêntico ao de ferramenta de referência; memória constante em arquivo de 100 MiB; hash cobre o arquivo inteiro | 1 |
-| FR-003 | Extrair metadados estáticos de PE | Machine, timestamp, entry point, seções com tamanho/entropia, imports e exports quando presentes | 1 |
-| FR-004 | Extrair metadados estáticos de ELF | Classe, endianness, tipo, máquina, entry, seções/segmentos, bibliotecas dinâmicas | 1 |
-| FR-005 | Extrair strings limitadas | ASCII/UTF-8 e UTF-16LE, comprimento mínimo 4, cap configurável, offsets registrados, truncamento explícito | 1 |
-| FR-006 | Executar YARA-X sobre regras locais | Regra EICAR compilada e casada em fixture sintética; erro de compilação reportado por arquivo sem derrubar o processo | 1 |
-| FR-007 | Produzir findings tipados | Cada finding tem chave estável, severidade, confiança, fonte, descrição e evidência limitada | 1 |
-| FR-008 | Consolidar veredicto e cobertura | Veredicto segue política da spec 002; `coverage.complete` reflete falhas, timeouts e truncamentos | 1 |
-| FR-009 | Persistir análise em SQLite | Análise, findings e execuções recuperáveis após reiniciar o processo | 1 |
-| FR-010 | Renderizar relatório JSON e Markdown | JSON válido contra o modelo; Markdown contém veredicto, cobertura, findings e hashes | 1 |
-| FR-011 | Processar lote e diretórios | `scan dir --recursive` produz uma análise por arquivo, com resumo agregador e ordem determinística | 1 |
-| FR-012 | Informar status dos motores | `engines status` distingue pronto, degradado, indisponível e erro, com versão e detalhe | 1 |
-| FR-013 | Consultar histórico e relatório por ID | `history` lista análises persistidas; `report <id>` re-renderiza sem reanalisar | 1 |
-| FR-014 | Executar ClamAV externo | Detecção EICAR via clamd ou clamscan vira finding `critical` e veredicto `malicious`; indisponibilidade não é fatal | 2 |
-| FR-015 | Inspecionar ZIP com limites | Lista entradas, tamanhos, ratio e criptografia; nunca extrai para disco; bombas são recusadas com limitação explícita | 2 |
-| FR-016 | Aplicar heurísticas de script | Heurísticas conservadoras para PowerShell, JS, Python e shell geram findings `medium`/`low` com evidência truncada; positivo e negativo testados | 2 |
-| FR-017 | Atualizar regras de forma controlada | `rules update` compila, calcula digest, troca de forma atômica e preserva o conjunto anterior em falha | 2 |
-| FR-018 | Consultar listas de hashes offline | SHA-256 presente em lista local gera finding de assinatura `critical`; lista com caminho inválido gera erro de configuração | 2 |
-| FR-019 | Expor servidor MCP stdio | Cliente MCP lista ferramentas, executa `nethr_hash`, `nethr_scan`, `nethr_get_analysis`, `nethr_engines_status` e recebe JSON estruturado | 3 |
-| FR-020 | Restringir caminhos no MCP | Caminho fora de `--allow-root`, symlink que escapa ou path traversal é recusado com `E_POLICY_PATH` | 3 |
-| FR-021 | Analisar OOXML, PDF e OLE | Detectar macros, objetos ativos e indicadores com limites, sem abrir o documento em aplicativo | 4 |
-| FR-022 | Analisar amostra em sandbox opt-in | Somente via backend externo isolado, com confirmação explícita e threat model dedicado | 5 |
+| FR-001 | Identify format by magic bytes | PE, ELF, ZIP, text script, and generic binary recognized; `.exe` extension with PDF content is not treated as PE | 1 |
+| FR-002 | Compute SHA-256, SHA-1, and MD5 in streaming mode | Hash identical to that of a reference tool; constant memory on a 100 MiB file; hash covers the entire file | 1 |
+| FR-003 | Extract static PE metadata | Machine, timestamp, entry point, sections with size/entropy, imports and exports when present | 1 |
+| FR-004 | Extract static ELF metadata | Class, endianness, type, machine, entry, sections/segments, dynamic libraries | 1 |
+| FR-005 | Extract limited strings | ASCII/UTF-8 and UTF-16LE, minimum length 4, configurable cap, recorded offsets, explicit truncation | 1 |
+| FR-006 | Run YARA-X over local rules | EICAR rule compiled and matched on a synthetic fixture; compilation error reported per file without crashing the process | 1 |
+| FR-007 | Produce typed findings | Each finding has a stable key, severity, confidence, source, description, and limited evidence | 1 |
+| FR-008 | Consolidate verdict and coverage | Verdict follows spec 002 policy; `coverage.complete` reflects failures, timeouts, and truncations | 1 |
+| FR-009 | Persist analysis in SQLite | Analysis, findings, and runs recoverable after restarting the process | 1 |
+| FR-010 | Render JSON and Markdown report | Valid JSON against the model; Markdown contains verdict, coverage, findings, and hashes | 1 |
+| FR-011 | Process batches and directories | `scan dir --recursive` produces one analysis per file, with aggregate summary and deterministic order | 1 |
+| FR-012 | Report engine status | `engines status` distinguishes ready, degraded, unavailable, and error, with version and detail | 1 |
+| FR-013 | Query history and report by ID | `history` lists persisted analyses; `report <id>` re-renders without reanalyzing | 1 |
+| FR-014 | Run external ClamAV | EICAR detection via clamd or clamscan becomes a `critical` finding and `malicious` verdict; unavailability is not fatal | 2 |
+| FR-015 | Inspect ZIP with limits | Lists entries, sizes, ratio, and encryption; never extracts to disk; bombs are rejected with an explicit limitation | 2 |
+| FR-016 | Apply script heuristics | Conservative heuristics for PowerShell, JS, Python, and shell generate `medium`/`low` findings with truncated evidence; positive and negative tested | 2 |
+| FR-017 | Update rules in a controlled way | `rules update` compiles, computes digest, swaps atomically, and preserves the previous set on failure | 2 |
+| FR-018 | Match SHA-256 against a local HashDB | SHA-256 present in a local HashDB generates a `critical` signature finding; an invalid line reports `E_CONFIG` with the line number; exceeding `LIM-013` records `HASHDB_LIMIT` and incomplete coverage | 2 |
+| FR-019 | Expose MCP stdio server | MCP client lists tools, runs `nethr_hash`, `nethr_scan`, `nethr_get_analysis`, `nethr_engines_status`, and receives structured JSON | 3 |
+| FR-020 | Restrict paths in MCP | Path outside `--allow-root`, escaping symlink, or path traversal is rejected with `E_POLICY_PATH` | 3 |
+| FR-021 | Analyze OOXML, PDF, and OLE | Detect macros, active objects, and indicators with limits, without opening the document in an application | 4 |
+| FR-022 | Analyze sample in opt-in sandbox | Only via isolated external backend, with explicit confirmation and dedicated threat model | 5 |
+| FR-023 | Look up SHA-256 on VirusTotal (opt-in) | Only `GET {api_base_url}/files/{sha256}` with an environment-provided API key; malicious stats → `critical`, suspicious stats → `medium`, clean or 404 → no finding; 401/403/429/malformed → `ENGINE_ERROR`, timeout → `ENGINE_TIMEOUT`; the key never appears in output or logs; no upload | 2 |
 
-## 8. Requisitos não funcionais
+## 8. Non-functional requirements
 
-| ID | Requisito | Critério de aceitação |
+| ID | Requirement | Acceptance criterion |
 |---|---|---|
-| NFR-001 | Rust seguro por padrão | `#![forbid(unsafe_code)]` no crate; qualquer `unsafe` futuro exige ADR e auditoria |
-| NFR-002 | Portabilidade | Build e testes passam em Windows 11 x86_64 (alvo primário) e Linux x86_64 (CI) |
-| NFR-003 | Desempenho | Análise de arquivo de 10 MiB sem regras pesadas < 2 s em máquina de desenvolvimento; hash limitado por I/O |
-| NFR-004 | Memória | Bytes analisados e strings limitados por configuração; nenhum buffer proporcional ao tamanho total do arquivo além do limite de análise |
-| NFR-005 | Erros estruturados | Toda falha esperada tem `code`, `message` e, quando aplicável, `details`; nenhum `panic`/`unwrap` em caminho de entrada |
-| NFR-006 | Logging | Diagnóstico em stderr com `tracing`; stdout reservado ao resultado; JSON nunca misturado com log |
-| NFR-007 | Reproducibilidade | `Cargo.lock` versionado; versões de motores, digest do conjunto de regras e versão da política no relatório |
-| NFR-008 | Manutenibilidade | `cargo fmt --check`, `cargo clippy -- -D warnings`, testes unitários e de integração verdes antes de cada marco |
-| NFR-009 | Cobertura de testes | Caminhos felizes, erros de entrada, limites, path traversal, injeção de terminal/HTML e determinismo cobertos por teste |
-| NFR-010 | Tempo de resposta | `engines status` responde em < 2 s quando o ClamAV está ausente ou responde; timeout de probe configurável |
+| NFR-001 | Safe Rust by default | `#![forbid(unsafe_code)]` in the crate; any future `unsafe` requires an ADR and audit |
+| NFR-002 | Portability | Build and tests pass on Windows 11 x86_64 (primary target) and Linux x86_64 (CI) |
+| NFR-003 | Performance | Analysis of a 10 MiB file without heavy rules < 2 s on a development machine; hash limited by I/O |
+| NFR-004 | Memory | Analyzed bytes and strings limited by configuration; no buffer proportional to the total file size beyond the analysis limit |
+| NFR-005 | Structured errors | Every expected failure has `code`, `message`, and, when applicable, `details`; no `panic`/`unwrap` on input paths |
+| NFR-006 | Logging | Diagnostics on stderr with `tracing`; stdout reserved for the result; JSON never mixed with logs |
+| NFR-007 | Reproducibility | `Cargo.lock` versioned; engine versions, ruleset digest, and policy version in the report |
+| NFR-008 | Maintainability | `cargo fmt --check`, `cargo clippy -- -D warnings`, unit and integration tests green before each milestone |
+| NFR-009 | Test coverage | Happy paths, input errors, limits, path traversal, terminal/HTML injection, and determinism covered by tests |
+| NFR-010 | Response time | `engines status` responds in < 2 s when ClamAV is absent or responding; configurable probe timeout |
 
-## 9. Veredictos
+## 9. Verdicts
 
-Definição detalhada e precedência em [002](002-analysis-pipeline.md).
+Detailed definition and precedence in [002](002-analysis-pipeline.md).
 
-| Veredicto | Significado |
+| Verdict | Meaning |
 |---|---|
-| `clean` | Checagens selecionadas e aplicáveis concluíram sem achados médios ou superiores; cobertura completa |
-| `suspicious` | Há achado `medium` ou `high`, sem achado `critical` |
-| `malicious` | Há achado `critical` (ex.: detecção ClamAV ou regra YARA marcada como crítica) |
-| `unknown` | Nenhuma checagem com poder de detecção se aplicou (formato não suportado, sem regras) |
-| `inconclusive` | Não há achado médio+ e alguma checagem selecionada falhou, expirou ou foi truncada |
+| `clean` | Selected and applicable checks completed without medium or higher findings; complete coverage |
+| `suspicious` | There is a `medium` or `high` finding, with no `critical` finding |
+| `malicious` | There is a `critical` finding (e.g., ClamAV detection, critical YARA rule, HashDB match, or VirusTotal malicious stats) |
+| `unknown` | No check with detection power applied (unsupported format, no rules) |
+| `inconclusive` | No medium+ finding and some selected check failed, timed out, or was truncated |
 
-`clean` significa "nada foi detectado pelas checagens executadas", nunca
-"o arquivo é seguro". Essa frase deve aparecer no relatório Markdown e na saída
-JSON em `verdict.statement`.
+`clean` means "nothing was detected by the executed checks", never
+"the file is safe". This sentence must appear in the Markdown report and in the
+JSON output in `verdict.statement`.
 
-## 10. Premissas e decisões abertas
+## 10. Assumptions and open decisions
 
-Premissas:
+Assumptions:
 
-- Alvo primário de desenvolvimento e uso é Windows 11 com toolchain MSVC;
-  Linux é alvo de portabilidade e CI.
-- O usuário fornece regras YARA e, opcionalmente, um ClamAV local. O NETHR não
-  distribui conjunto próprio de regras de malware na v0.1.
-- A pasta de dados é local e confiável; a amostra e o conteúdo derivado dela
-  não são.
+- Primary development and usage target is Windows 11 with the MSVC toolchain;
+  Linux is the portability and CI target.
+- The user provides YARA rules, optionally a local ClamAV, and optionally local
+  HashDB files; VirusTotal requires an operator-provided API key in an
+  environment variable. NETHR does not ship its own malware rule set in v0.1.
+- The data directory is local and trusted; the sample and content derived from
+  it are not.
 
-Decisões abertas (resolver antes ou durante a Fase 1, sem bloquear a spec):
+Open decisions (resolve before or during Phase 1, without blocking the spec):
 
-1. Licença do projeto e dos contribuidores (recomendação: `MIT OR Apache-2.0`).
-2. Política de retenção do histórico (padrão inicial: sem expurgo automático).
-3. Suporte a remoção/expurgo de análises (comando futuro `history purge`).
-4. Assinatura de releases e distribuição de binários.
+1. Project and contributors license (recommendation: `MIT OR Apache-2.0`).
+2. History retention policy (initial default: no automatic purge).
+3. Support for removing/purging analyses (future command `history purge`).
+4. Release signing and binary distribution.
 
-## 11. Critérios de aceitação da Fase 1
+## 11. Phase 1 acceptance criteria
 
-A Fase 1 só termina quando, com fatos verificados:
+Phase 1 ends only when, with verified facts:
 
 1. `cargo build --release --locked`, `cargo test --workspace`, `cargo clippy
-   --all-targets -- -D warnings` e `cargo fmt --check` passam no Windows e no
+   --all-targets -- -D warnings`, and `cargo fmt --check` pass on Windows and
    Linux.
-2. `nethr scan <fixture> --format json` emite JSON válido que valida contra o
-   modelo/schema versionado, com `analysis_id`, hashes, findings, cobertura e
-   veredicto.
-3. Regra YARA EICAR detecta o fixture EICAR (string sintética gerada em teste)
-   e o veredicto é `malicious`; arquivo benigno sem achados com YARA pronto é
-   `clean`.
-4. Parse de PE e ELF reais (binários benignos de fixture) produz metadados
-   corretos e não entra em pânico com entrada truncada ou malformada.
-5. Limites explicam o resultado: arquivo acima do limite retorna erro de
-   política; análise parcial retorna `inconclusive` (ou o veredicto mais forte
-   já justificado) com `coverage.limitations` preenchido.
-6. Relatório persiste e é recuperado por `history` e `report <id>`; apagar o
-   processo e consultar de novo devolve os mesmos findings.
-7. `engines status` informa YARA-X pronto/degradado com contagem e digest do
-   ruleset; ClamAV ausente aparece como `unavailable` sem erro de processo.
-8. Nenhum código executa a amostra; teste de segurança cobre path traversal,
-   symlink, arquivo especial, nome com caracteres de controle e HTML/JSON
+2. `nethr scan <fixture> --format json` emits valid JSON that validates against
+   the versioned model/schema, with `analysis_id`, hashes, findings, coverage,
+   and verdict.
+3. YARA EICAR rule detects the EICAR fixture (synthetic string generated in a
+   test) and the verdict is `malicious`; a benign file with no findings and
+   YARA ready is `clean`.
+4. Parsing real PE and ELF files (benign fixture binaries) produces correct
+   metadata and does not panic on truncated or malformed input.
+5. Limits explain the result: file above the limit returns a policy error;
+   partial analysis returns `inconclusive` (or the strongest verdict already
+   justified) with `coverage.limitations` filled in.
+6. Report persists and is retrieved by `history` and `report <id>`; restarting
+   the process and querying again returns the same findings.
+7. `engines status` reports YARA-X ready/degraded with ruleset count and
+   digest; missing ClamAV appears as `unavailable` without a process error.
+8. No code executes the sample; a security test covers path traversal,
+   symlink, special file, name with control characters, and HTML/JSON
    injection.
 9. `README.md`, `ARCHITECTURE.md`, `TECH_STACK.md`, `TESTING.md`, `SECURITY.md`,
-   specs e ADRs descrevem o que existe e o que é planejado, sem alegar
-   validações não executadas.
+   specs, and ADRs describe what exists and what is planned, without claiming
+   validations that were not executed.

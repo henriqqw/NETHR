@@ -1,201 +1,277 @@
-# 004 — Motores de assinatura, status e regras
+# 004 — Signature engines, status, and rules
 
-Status: rascunho para aprovação · Versão do documento: 0.1 · Data: 2026-12-21
+Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 
-Motores de assinatura respondem "o arquivo casa com conhecimento de má
-reputação?". Eles são externos ao núcleo de análise: o orquestrador conhece
-apenas um contrato de execução (seleção, saúde, varredura, resultado). Nenhum
-motor executa a amostra.
+Signature engines answer "does the file match known malicious
+reputation?". They are external to the analysis core: the orchestrator knows
+only an execution contract (selection, health, scan, result). No engine
+executes the sample.
 
-## 1. Contrato conceitual
+## 1. Conceptual contract
 
-Cada motor implementa operações equivalentes a:
+Each engine implements operations equivalent to:
 
-1. `probe()` → estado atual (`ready`, `degraded`, `unavailable`, `error`),
-   versão, detalhe, digest/contagem do ruleset quando aplicável.
-2. `scan(sample_handle, options)` → lista de findings brutos + metadados de
-   execução, respeitando timeout e limites.
-3. `describe()` → nome estável, versão, origem do ruleset (sem segredos).
+1. `probe()` → current state (`ready`, `degraded`, `unavailable`, `error`),
+   version, detail, ruleset digest/count when applicable.
+2. `scan(sample_handle, options)` → list of raw findings + execution metadata,
+   respecting timeout and limits.
+3. `describe()` → stable name, version, ruleset origin (without secrets).
 
-O orquestrador:
+The orchestrator:
 
-- decide a seleção (`auto`, `none`, lista explícita);
-- chama `probe()` para o status e `scan()` por arquivo;
-- converte resultados brutos em `Finding` (spec 002);
-- registra uma entrada em `coverage.checks` por motor selecionado;
-- nunca deixa exceção de motor derrubar a análise. Pânico de biblioteca não
-  deve escapar; `catch_unwind` é permitido apenas na fronteira de motor
-  externo, com teste que o exercita.
+- decides the selection (`auto`, `none`, explicit list);
+- calls `probe()` for status and `scan()` per file;
+- converts raw results into a `Finding` (spec 002);
+- records an entry in `coverage.checks` per selected engine;
+- never lets an engine exception bring down the analysis. A library panic must
+  not escape; `catch_unwind` is allowed only at the external engine boundary,
+  with a test that exercises it.
 
-Motor com falha ou timeout gera limitação `ENGINE_ERROR`/`ENGINE_TIMEOUT` e
-status correspondente em `coverage.checks`.
+An engine failure or timeout produces an `ENGINE_ERROR`/`ENGINE_TIMEOUT`
+limitation and the corresponding status in `coverage.checks`.
 
-## 2. Seleção de motores
+## 2. Engine selection
 
-| Modo | Comportamento |
+| Mode | Behavior |
 |---|---|
-| `auto` (default) | usa cada motor habilitado/candidato que esteja disponível; motores indisponíveis aparecem como `unavailable` e **não** tornam a cobertura incompleta |
-| `none` | nenhum motor de assinatura; apenas analisadores estáticos |
-| lista explícita | somente os motores nomeados; se um deles estiver indisponível, registra `unavailable` e a cobertura fica incompleta |
+| `auto` (default) | uses each enabled/candidate engine that is available; unavailable engines appear as `unavailable` and do **not** make coverage incomplete |
+| `none` | no signature engine; static analyzers only |
+| explicit list | only the named engines; if any of them is unavailable, records `unavailable` and coverage becomes incomplete |
 
-Motores previstos e seus nomes estáveis: `yara` (motor `yara-x`), `clamav`,
-`hashlist`. `--engines` aceita os nomes `yara`, `clamav`, `hashlist`.
-Nome desconhecido → `E_ENGINE_UNKNOWN` (exit 2).
+Canonical engines and their `--engines` names: `yara` (engine `name` in
+checks/status is `yara-x`), `clamav`, `hashdb` (engine `name` in checks/status
+is `hashdb`), and `virustotal`. `--engines` accepts the names `yara`, `clamav`,
+`hashdb`, and `virustotal`; `yara-x` may be accepted as an alias for `yara`;
+there is no `hashlist` alias. Unknown name → `E_ENGINE_UNKNOWN` (exit 2).
 
-Um motor com `enabled = false` na configuração não é selecionado em `auto` e
-não aparece como falha; se pedido explicitamente, é erro de uso
-(`E_USAGE`, "engine disabled by configuration").
+An engine with `enabled = false` in configuration is not selected in `auto` and
+does not appear as a failure; if explicitly requested, it is reported as
+`unavailable` (detail states the reason) and makes coverage incomplete. An
+enabled engine in `auto` that is unavailable (for example ClamAV in this build,
+HashDB without paths, or VirusTotal without an API key) is recorded as
+`unavailable` in `coverage.checks` with the reason and does not make coverage
+incomplete. An explicitly requested engine that is unavailable for any other
+reason likewise makes coverage incomplete. YARA-X enabled in `auto` without
+rules records `skipped` without a limitation; explicit selection without rules
+records `RULES_EMPTY` and makes coverage incomplete.
 
-## 3. YARA-X (Fase 1)
+## 3. YARA-X (Phase 1)
 
 ### 3.1 Stack
 
-- Crate oficial `yara-x` 1.25.0 (BSD-3-Clause, MSRV 1.95), features default.
-  Ver ADR-0003 e `TECH_STACK.md` para implicações de supply chain (wasmtime
-  transitivo) e decisão de versão.
-- Compilação de regras em processo; varredura em memória/arquivo conforme a
-  API oficial. Timeout de varredura usa `Scanner::set_timeout` (API verificada
-  no crate 1.25.0); ao expirar, o motor retorna `timeout`.
+- Official crate `yara-x` 1.25.0 (BSD-3-Clause, MSRV 1.95), default features.
+  See ADR-0003 and `TECH_STACK.md` for supply chain implications (transitive
+  wasmtime) and the version decision.
+- In-process rule compilation; in-memory/file scanning per the official API.
+  Scan timeout uses `Scanner::set_timeout` (API verified in crate 1.25.0); on
+  expiry, the engine returns `timeout`.
 
-### 3.2 Carregamento de regras
+### 3.2 Rule loading
 
-Ordem de resolução do conjunto efetivo:
+Resolution order for the effective set:
 
-1. `--rules-dir` (pode repetir) → usa exatamente esses diretórios.
-2. senão, `engines.yara.rules_dirs` não vazio → usa esses diretórios.
-3. senão, conjunto ativo instalado por `rules update` em `<home>/rules`.
-4. senão, nenhum diretório: motor fica `degraded` com `RULES_EMPTY`.
+1. `--rules-dir` (may repeat) → uses exactly those directories.
+2. otherwise, non-empty `engines.yara.rules_dirs` → uses those directories.
+3. otherwise, active set installed by `rules update` in `<home>/rules`.
+4. otherwise, no directory: engine becomes `degraded` with `RULES_EMPTY`.
 
-Dentro de cada diretório, apenas `*.yar` e `*.yara` regulares, sem recursão
-e sem seguir symlinks. Todos os arquivos são compilados no namespace
-`default`. Regras com `include` usam os diretórios de regras como include
-paths (restritos ao conjunto).
+Within each directory, only regular `*.yar` and `*.yara` files, without
+recursion and without following symlinks. All files are compiled in the
+`default` namespace. Rules with `include` use the rules directories as include
+paths (restricted to the set).
 
-Erros de compilação:
+Compilation errors:
 
-- Na varredura (carregamento de rotina): arquivo problemático é excluído com
-  detalhe em `coverage` (`RULES_COMPILE_ERROR`), as regras válidas restantes
-  continuam. Se nenhuma regra compilar, motor fica `error`/`unavailable` e a
-  cobertura fica incompleta quando pedido explicitamente.
-- Em `rules update`: qualquer erro de compilação rejeita o conjunto inteiro
-  (`E_RULES_INVALID`), sem alterar o ativo.
+- During scanning (routine loading): the problematic file is excluded with
+  detail in `coverage` (`RULES_COMPILE_ERROR`), and the remaining valid rules
+  continue. If no rule compiles or the ruleset cannot be loaded, the engine
+  check becomes `error` with `RULES_COMPILE_ERROR` or `RULES_LIMIT` and coverage
+  becomes incomplete. Absence of a rules directory or rule files is `degraded`
+  and `skipped`; `RULES_EMPTY` is a limitation only when YARA-X was requested
+  explicitly.
+- During `rules update`: any compilation error rejects the entire set
+  (`E_RULES_INVALID`), without changing the active one.
 
-Limites: `LIM-010` (arquivos, regras, bytes totais). Exceder → erro de política
-na atualização; na varredura, limitação + regras carregadas até o limite.
+Limits: `LIM-010` (files, rules, total bytes). Exceeding → policy error on
+update; during scanning, limitation + rules loaded up to the limit.
 
-### 3.3 Mapeamento de match
+### 3.3 Match mapping
 
-Conforme spec 002 §5.1. Metadados reconhecidos: `nethr_severity`,
-`nethr_confidence`, `description`, `tags` (campo YARA `tags`, não meta).
-`finding_key = "yara:<rule>"`. O namespace é sempre `default` na v0.1.
+As per spec 002 §5.1. Recognized metadata: `nethr_severity`,
+`nethr_confidence`, `description`, `tags` (YARA `tags` field, not meta).
+`finding_key = "yara:<rule>"`. The namespace is always `default` in v0.1.
 
-### 3.4 Ruleset e digest
+### 3.4 Ruleset and digest
 
-- Conjunto de regras em uso é identificado por
-  `ruleset_digest = "sha256:<hex>"`: SHA-256 sobre, para cada arquivo em ordem
-  lexicográfica de caminho relativo (UTF-8, separador `/`), `path + "\0" +
-  bytes + "\0"`. O digest não inclui mtime nem caminho absoluto.
-- `rule_count` é o número de regras compiladas com sucesso.
-- O digest é registrado em `coverage.checks` e em `engines status`.
+- The ruleset in use is identified by
+  `ruleset_digest = "sha256:<hex>"`: SHA-256 over, for each file in
+  lexicographic order of relative path (UTF-8, `/` separator), `path + "\0" +
+  bytes + "\0"`. The digest does not include mtime or absolute path.
+- `rule_count` is the number of successfully compiled rules.
+- The digest is recorded in `coverage.checks` and in `engines status`.
 
-## 4. ClamAV (Fase 2)
+## 4. ClamAV (Phase 2)
 
-### 4.1 Integração
+### 4.1 Integration
 
-ClamAV é GPL-2.0. O NETHR **não** faz link com `libclamav`; usa os
-executáveis/protocolos oficiais como processo externo. Ver ADR-0004.
+ClamAV is GPL-2.0. NETHR **does not** link against `libclamav`; it uses the
+official executables/protocols as an external process. See ADR-0004.
 
-Modos (`engines.clamav.mode`):
+Modes (`engines.clamav.mode`):
 
-| Modo | Mecanismo |
+| Mode | Mechanism |
 |---|---|
-| `clamd` | TCP/unix socket, protocolo INSTREAM |
-| `clamscan` | subprocesso `clamscan`, amostra enviada por stdin |
-| `auto` (default) | tenta `clamd` configurado; se indisponível, tenta `clamscan` no PATH/configurado |
+| `clamd` | TCP/unix socket, INSTREAM protocol |
+| `clamscan` | `clamscan` subprocess, sample sent via stdin |
+| `auto` (default) | tries the configured `clamd`; if unavailable, tries `clamscan` in PATH/configured |
 
-Configuração: `enabled` (default `true` em Fase 2, mas só selecionado em
-`auto` se disponível), `mode`, `clamd_endpoint` (`tcp://host:port` ou
-`unix:///caminho`), `clamscan_path`, `timeout_seconds` (default 120).
+Configuration: `enabled` (default `true` in Phase 2, but only selected in
+`auto` if available), `mode`, `clamd_endpoint` (`tcp://host:port` or
+`unix:///path`), `clamscan_path`, `timeout_seconds` (default 120).
 
-Validação do endpoint: host/porta válidos; unix socket apenas em plataformas
-Unix. Sem TLS implícito; se o endpoint remoto for usado, a segurança do
-transporte é responsabilidade do operador (documentado em SECURITY.md).
+Endpoint validation: valid host/port; unix socket only on Unix platforms. No
+implicit TLS; if the remote endpoint is used, transport security is the
+operator's responsibility (documented in SECURITY.md). A remote `clamd` endpoint
+is one of the explicit network exceptions (spec 007 §5); the sample is sent to
+the configured endpoint.
 
-### 4.2 Protocolo clamd
+### 4.2 clamd protocol
 
-- `PING`: envia `zPING\0`, espera `PONG` em até 5 s (probe).
-- `VERSION`: envia `zVERSION\0`, lê uma linha (`ClamAV <versão>`), limite
+- `PING`: sends `zPING\0`, waits for `PONG` within 5 s (probe).
+- `VERSION`: sends `zVERSION\0`, reads one line (`ClamAV <version>`), limit
   4 KiB.
-- `INSTREAM`: envia `zINSTREAM\0`, depois chunks de `4 bytes big-endian
-  length + dados` (64 KiB por chunk) até o arquivo terminar, seguido de
-  length zero; lê uma linha de resposta (limite 4 KiB).
-- Respostas: `stream: OK` → limpo; `stream: <assinatura> FOUND` → finding;
-  qualquer outra coisa (incluindo `... ERROR`, `UNKNOWN COMMAND`, EOF) →
-  erro de motor.
-- Timeouts separados de conexão (5 s) e de operação (`timeout_seconds`) em
-  todas as leituras/escritas. Nenhum timeout deixa thread bloqueada
-  indefinidamente; o motor retorna `timeout`.
-- O arquivo é relido em streaming do handle da amostra, nunca montado
-  inteiro em memória.
+- `INSTREAM`: sends `zINSTREAM\0`, then chunks of `4 bytes big-endian
+  length + data` (64 KiB per chunk) until the file ends, followed by zero
+  length; reads one response line (limit 4 KiB).
+- Responses: `stream: OK` → clean; `stream: <signature> FOUND` → finding;
+  anything else (including `... ERROR`, `UNKNOWN COMMAND`, EOF) → engine
+  error.
+- Separate connection (5 s) and operation (`timeout_seconds`) timeouts on all
+  reads/writes. No timeout leaves a thread blocked indefinitely; the engine
+  returns `timeout`.
+- The file is re-read in streaming mode from the sample handle, never loaded
+  entirely into memory.
 
-### 4.3 Protocolo clamscan
+### 4.3 clamscan protocol
 
-- Descoberta de versão: executa `[clamscan, "--version"]` com timeout curto,
-  sem shell.
-- Varredura: `[clamscan, "--no-summary", "-"]` com a amostra em stdin,
-  stdout/stderr drenados com limite (64 KiB cada) e timeout com kill do
-  processo filho.
-- Exit codes do ClamAV: `0` limpo, `1` encontrado (linha
-  `<assinatura> FOUND`), `2` erro. Outro código ou parse inválido →
-  `ENGINE_ERROR`.
-- O caminho da amostra nunca é passado como argumento para evitar injeção de
-  opção e problemas com nomes iniciados por `-`.
+- Version discovery: runs `[clamscan, "--version"]` with a short timeout,
+  without a shell.
+- Scan: `[clamscan, "--no-summary", "-"]` with the sample on stdin,
+  stdout/stderr drained with a limit (64 KiB each) and timeout with child
+  process kill.
+- ClamAV exit codes: `0` clean, `1` found (line `<signature> FOUND`), `2`
+  error. Any other code or invalid parse → `ENGINE_ERROR`.
+- The sample path is never passed as an argument to avoid option injection and
+  problems with names starting with `-`.
 
-### 4.4 Mapeamento
+### 4.4 Mapping
 
-Match `FOUND` → finding `critical`/`high` com `source.type: clamav`. `OK` não
-gera finding. Versão do ClamAV no `coverage.checks`. Detecção `FOUND` domina o
-veredicto (`malicious`).
+A `FOUND` match → `critical`/`high` finding with `source.type: clamav`. `OK`
+does not produce a finding. ClamAV version in `coverage.checks`. A `FOUND`
+detection dominates the verdict (`malicious`).
 
-## 5. Listas de hashes offline (Fase 2)
+## 5. HashDB (mandatory; implemented)
 
-- Configuração: `engines.hashlist.enabled` (default `false`) e
-  `engines.hashlist.paths = ["..."]`.
-- Formato: UTF-8, um SHA-256 hex (64 chars, case-insensitive) por linha;
-  linhas vazias e iniciadas por `#` ignoradas; linhas inválidas são erro de
-  configuração (`E_CONFIG`) com número da linha.
-- Carregamento em memória (HashSet); digest do conjunto = SHA-256 dos hashes
-  ordenados; `rule_count` = quantidade de hashes; `ruleset_digest` no relatório.
-- O hash SHA-256 da amostra é consultado antes de rodar o motor; match gera
-  finding `critical`/`high`, `source.type: hashlist`, `finding_key =
-  "hashlist:sha256:<hash>"`.
-- Nenhuma atualização remota automática. Download não faz parte do motor.
+- Local, offline hash-database engine. Canonical engine name: `hashdb`; engine
+  `name` in checks/status is `hashdb`.
+- Configuration: `[engines.hashdb]` with `enabled` (default `false`) and
+  `paths = []`.
+- Format: UTF-8 text, one SHA-256 hex (64 characters, case-insensitive) per
+  line; blank lines and lines starting with `#` are ignored; an invalid line is
+  a configuration error (`E_CONFIG`) with the line number.
+- Loaded into a `HashSet`; set digest = SHA-256 over the sorted hashes, one per
+  line, newline-terminated; `rule_count` = number of unique hashes;
+  `ruleset_digest` is recorded in the report.
+- Match: `category: signature`, `severity: critical`, `confidence: high`,
+  `source { "type": "hashdb", "name": "hashdb", "version": null, "rule": null }`,
+  `finding_key = "hashdb:sha256:<hash>"`, evidence
+  `{ "kind": "hash", "label": "sha256", "value": "<hash>", "offset": null,
+  "truncated": false }`, title `"SHA-256 matched local hash database"`, and a
+  deterministic description.
+- Limits: `LIM-013` (fixed constants in v0.1, not configurable): maximum 64
+  files, maximum 256 MiB total input bytes, maximum 5,000,000 unique hashes.
+  Exceeding a bound records limitation `HASHDB_LIMIT` and makes coverage
+  incomplete; the engine does not load beyond the limit. An unreadable file or
+  a file-level format failure is an engine error (`ENGINE_ERROR`) and the check
+  status is `error`.
+- Status: `unavailable` if disabled or no paths; `ready` when loaded; `error`
+  on failure. An explicitly requested unavailable engine makes coverage
+  incomplete; in `auto`, an unavailable engine does not.
+- HashDB is detection-capable when loaded with ≥ 1 hash and the check completed
+  `ok`.
+- No automatic remote updates. Downloading is not part of the engine.
 
-## 6. Atualização controlada de regras (Fase 2)
+## 6. VirusTotal (mandatory; implemented)
 
-`nethr rules update` implementa:
+- Engine name: `virustotal`; `--engines` name: `virustotal`; `source.type` is
+  `virustotal`.
+- Configuration: `[engines.virustotal]` with `enabled = false`,
+  `api_key_env = "VT_API_KEY"`, `timeout_seconds = 30`, and
+  `api_base_url = "https://www.virustotal.com/api/v3"`. The API key is read
+  only from the environment variable named by `api_key_env`; it is never stored
+  in configuration and never printed in status, logs, or errors.
+- Only a SHA-256 lookup is performed: `GET {api_base_url}/files/{sha256}` with
+  header `x-apikey`. There is no file upload, ever; no sample bytes leave the
+  machine.
+- `api_base_url` validation: HTTPS is required, except that `http` is allowed
+  only for loopback hosts (`127.0.0.1`, `localhost`, `::1`) for tests; an
+  invalid value is `E_CONFIG`.
+- Response handling: the response body is limited to 256 KiB and parsed as
+  untrusted JSON; only integer stats are rendered, never vendor strings.
+  - HTTP 200 with `data.attributes.last_analysis_stats`: `malicious > 0` →
+    `critical` finding; `malicious == 0` and `suspicious > 0` → `medium`
+    finding; both `0` → no finding.
+  - HTTP 404 → no finding (check `ok`, detail `"no record for SHA-256"`).
+  - HTTP 401/403 → `ENGINE_ERROR` (detail must not include the key).
+  - HTTP 429 → `ENGINE_ERROR` (rate limited).
+  - Malformed JSON or missing/invalid stats → `ENGINE_ERROR`.
+  - Timeout → `ENGINE_TIMEOUT`.
+  - Any other non-2xx → `ENGINE_ERROR`.
+- Finding: `finding_key = "virustotal:sha256:<hash>"`, `source { "type":
+  "virustotal", "name": "virustotal", "version": null, "rule": null }`,
+  `tags: []`, and one evidence item `{ "kind": "analysis_stats", "label":
+  "last_analysis_stats", "value": <JSON object with integer counts malicious,
+  suspicious, undetected, harmless, timeout>, "offset": null, "truncated":
+  false }`, truncated per `LIM-006`. Titles are deterministic:
+  `"VirusTotal reports malicious detections"` (`critical`) or `"VirusTotal
+  reports suspicious detections"` (`medium`). Confidence is `high` for critical
+  and `medium` for suspicious.
+- Status: `unavailable` when disabled or the API key is missing (detail states
+  which environment variable is missing, never its value); `ready` when
+  configured (not online-verified; detail says lookup happens only during
+  scan); `error` on an invalid base URL. `engines status` does not spend API
+  quota and makes no network request.
+- A completed VirusTotal lookup (HTTP 200 or 404) counts as a completed
+  detection-capable check (spec 002 §6).
+- Network: the lookup happens only when the engine is selected explicitly or
+  enabled via configuration in `auto`; it sends only the SHA-256 and API key to
+  `api_base_url`; no upload, no telemetry.
 
-1. **Origem.** `--from DIR` (arquivos locais) ou `--from https://...` com
-   `--sha256` obrigatório. HTTP sem TLS é recusado.
-2. **Aquisição.** Download limitado a `LIM-010` (bytes), timeout, User-Agent
-   `nethr/<versão>`. ZIP é lido em memória com as mesmas guardas de arquivo
-   (sem extração para disco; caminhos relativos, sem `..`, sem absolutos, sem
-   symlinks, máximo de entradas e bytes descomprimidos). Qualquer violação →
-   `E_RULES_INVALID`/`E_POLICY_*` e nada é instalado.
-3. **Compilação.** Todos os arquivos são compilados por YARA-X no conjunto
-   candidato. Qualquer erro → `E_RULES_INVALID`; conjunto ativo intacto.
-4. **Digest.** Calculado conforme §3.4 antes da instalação.
-5. **Instalação atômica.** Cria `<home>/rules/sets/<digest>/` com os arquivos,
-   grava `manifest.json` (digest, contagem, origem, data UTC, versão do
-   NETHR), e por último grava `active.json` atomicamente (arquivo temporário
-   no mesmo diretório + rename). Um crash antes do rename deixa o ponteiro
-   antigo. Conjuntos antigos: mantém os 3 mais recentes; os demais podem ser
-   removidos em execuções futuras de update (nunca durante uma varredura).
-6. **Verificação.** Após escrever, o NETHR recarrega o conjunto do disco e
-   compara digest/contagem; divergência → `E_STORAGE`/`E_INTERNAL`, ponteiro
-   antigo restaurado se ainda existir.
+## 7. Controlled rule updates (Phase 2)
 
-`manifest.json` mínimo:
+`nethr rules update` implements:
+
+1. **Source.** `--from DIR` (local files) or `--from https://...` with
+   mandatory `--sha256`. HTTP without TLS is refused.
+2. **Acquisition.** Download limited to `LIM-010` (bytes), timeout, User-Agent
+   `nethr/<version>`. ZIP is read in memory with the same file guards (no
+   extraction to disk; relative paths, no `..`, no absolute paths, no
+   symlinks, maximum entries and uncompressed bytes). Any violation →
+   `E_RULES_INVALID`/`E_POLICY_*` and nothing is installed.
+3. **Compilation.** All files are compiled by YARA-X in the candidate set.
+   Any error → `E_RULES_INVALID`; active set untouched.
+4. **Digest.** Calculated as per §3.4 before installation.
+5. **Atomic installation.** Creates `<home>/rules/sets/<digest>/` with the
+   files, writes `manifest.json` (digest, count, source, UTC date, NETHR
+   version), and finally writes `active.json` atomically (temporary file in
+   the same directory + rename). A crash before the rename leaves the old
+   pointer. Old sets: keeps the 3 most recent; the rest may be removed in
+   future update runs (never during a scan).
+6. **Verification.** After writing, NETHR reloads the set from disk and
+   compares digest/count; divergence → `E_STORAGE`/`E_INTERNAL`, old pointer
+   restored if it still exists.
+
+Minimum `manifest.json`:
 
 ```json
 {
@@ -208,31 +284,43 @@ veredicto (`malicious`).
 }
 ```
 
-Sem atualização automática em background. `rules update` é o único comando de
-rede da v0.1/Fase 2, e só acessa a origem explicitamente informada.
+No automatic background updates. The only network operations are `rules update`
+(explicit), the opt-in VirusTotal SHA-256 lookup, and an operator-configured
+remote ClamAV endpoint (spec 007 §5). `rules update` only accesses the
+explicitly provided source.
 
-## 7. Status (`engines status`)
+## 8. Status (`engines status`)
 
-| Motor | Campo | Regras |
+| Engine | Field | Rules |
 |---|---|---|
-| `yara-x` | `status`, `version`, `rule_count`, `ruleset_digest`, `detail` | `ready` com regras; `degraded` sem regras (`RULES_EMPTY`) ou com arquivos inválidos parciais; `error` se o conjunto ativo é inválido/ilegível |
-| `clamav` | `status`, `version`, `detail` | `ready` se probe responde; `unavailable` se binário/endpoint ausente; `error` se responde com erro/timeout |
-| `hashlist` | `status`, `detail`, `rule_count`, `ruleset_digest` | `unavailable` se desabilitado/sem caminhos; `ready` com listas carregadas |
+| `yara-x` | `status`, `version`, `rule_count`, `ruleset_digest`, `detail` | `ready` with rules; `degraded` without rules (`RULES_EMPTY`) or with partial invalid files; `error` if the active set is invalid/unreadable |
+| `clamav` | `status`, `version`, `detail` | `ready` if probe responds; `unavailable` if binary/endpoint missing; `error` if it responds with error/timeout |
+| `hashdb` | `status`, `detail`, `rule_count`, `ruleset_digest` | `unavailable` if disabled/no paths; `ready` when loaded; `error` on failure |
+| `virustotal` | `status`, `detail` | `unavailable` if disabled or API key missing (detail states which environment variable is missing, never its value); `ready` when configured (not online-verified; detail says lookup happens only during scan); `error` on invalid base URL |
 
-`engines status` nunca falha por motor ausente; retorna 0. Detalhe de erro de
-configuração de motor é `error`. `probe()` não envia amostra, não escreve e
-tem timeout curto (≤ 5 s por motor).
+`engines status` never fails due to a missing engine; returns 0. Engine
+configuration error detail is `error`. `probe()` does not send a sample, does
+not write, and has a short timeout (≤ 5 s per engine). For `virustotal`,
+`probe()`/status makes no network request and spends no API quota.
 
-## 8. Testes de contrato
+## 9. Contract tests
 
-- YARA-X: regra EICAR compila e casa; regra inválida isolada não impede as
-  válidas; timeout configurado e exercitado com regra patológica controlada;
-  digest estável entre execuções; `finding_key` determinística.
-- ClamAV: servidor fake local valida INSTREAM byte a byte (limites, chunks,
-  terminator); respostas OK/FOUND/ERROR/EOF; timeout; versão. Teste de
-  integração real com `clamd`/`clamscan` via Docker é opcional, marcado com
-  variável de ambiente, e nunca roda por padrão.
-- Hashlist: parsing, linhas inválidas, duplicatas, match e não-match.
-- Rules update: diretório local, ZIP com path traversal, checksum divergente,
-  regra inválida, falha simulada antes/depois do rename, retenção de 3
-  conjuntos.
+- YARA-X: EICAR rule compiles and matches; an isolated invalid rule does not
+  prevent valid ones; timeout configured and exercised with a controlled
+  pathological rule; digest stable across runs; deterministic `finding_key`.
+- ClamAV: local fake server validates INSTREAM byte by byte (limits, chunks,
+  terminator); OK/FOUND/ERROR/EOF responses; timeout; version. Real
+  integration test with `clamd`/`clamscan` via Docker is optional, marked with
+  an environment variable, and never runs by default.
+- HashDB: parsing, invalid lines (`E_CONFIG` with line number), duplicates,
+  digest stability, match and non-match, `LIM-013` bounds (64 files, 256 MiB
+  total, 5,000,000 unique hashes) → `HASHDB_LIMIT`, unreadable/invalid file →
+  `ENGINE_ERROR`, and status `unavailable`/`ready`/`error`.
+- VirusTotal: tests use a local fake HTTP server (no real network, no real API
+  key) covering 200 malicious, 200 suspicious, 200 clean, 404, 401/403, 429,
+  malformed JSON/missing stats, timeout, missing key, disabled, base URL
+  validation (HTTPS except loopback `http`), response size limit, and ensure
+  the key never appears in output/logs; verify no upload request is made and
+  only `GET /files/{sha256}` is sent. `engines status` makes no network request.
+- Rules update: local directory, ZIP with path traversal, mismatched checksum,
+  invalid rule, simulated failure before/after rename, retention of 3 sets.

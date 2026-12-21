@@ -1,133 +1,143 @@
-# NETHR — Stack tecnológica
+# NETHR — Technology stack
 
-> Versões resolvidas do crates.io e metadados inspecionados em
-> **2026-12-21** (ver `docs/RESEARCH.md`). Nenhum build de dependência foi
-> executado ainda; a validação de compilação é o **Gate G0** da Fase 1
-> (`ROADMAP.md`). Ao criar o `Cargo.toml`, as versões entram como abaixo e o
-> `Cargo.lock` é commitado; divergência exige atualização deste arquivo.
+> Versions resolved from crates.io on **2026-12-21** and recorded in
+> `Cargo.lock` (373 packages in the current lockfile; 391 at Gate G0). **Gate
+> G0 passed** (release build 308.6 s, YARA-X + bundled SQLite smoke tests; see
+> `docs/RESEARCH.md` §7) and the full Phase 1 + HashDB + VirusTotal build is
+> compiled and tested (§8). Versions in `Cargo.toml` are exact requirements
+> resolved by Cargo; divergence from this file requires updating it.
 
-## 1. Linguagem e toolchain
+## 1. Language and toolchain
 
-| Item | Valor | Observação |
+| Item | Value | Note |
 |---|---|---|
-| Linguagem | Rust, edição 2024 | alvo único; `#![forbid(unsafe_code)]` na raiz do crate |
-| Toolchain local | rustc/cargo 1.98.0 (x86_64-pc-windows-msvc), rustup em `C:\Users\caosdev\.cargo\bin` | diretório não está no PATH padrão de shells novos; scripts/CI devem resolver o binário |
-| MSRV | **1.95** | imposto por `yara-x` 1.25.0 (`rust-version = 1.95.0`) |
-| Alvos | Windows 11 x86_64 (primário); Linux x86_64 (CI/portabilidade) | macOS não é alvo testado na v0.1; goblin/Rust são portáveis, CI decide |
-| Compilador C | MSVC Build Tools (VS 2022/2026 presentes; `cl.exe` 14.44 localizado) | necessário para `rusqlite` bundled (SQLite C) |
-| CMake | instalado (não exigido pela v0.1) | LIEF adiado; ver ADR-0005 |
-| `protoc` / `clang` / Python | ausentes no ambiente | não exigidos pela stack escolhida; YARA-X gera código em Rust puro |
-| Docker / WSL2 | instalados; Ubuntu e docker-desktop disponíveis | opcional para teste de integração real do ClamAV (Fase 2) |
-| ClamAV / YARA clássico | não instalados | ClamAV é externo opcional; motor YARA é o crate YARA-X |
+| Language | Rust, edition 2024 | single target; `#![forbid(unsafe_code)]` at the crate root |
+| Local toolchain | rustc/cargo 1.98.0 (x86_64-pc-windows-msvc), rustup in `C:\Users\caosdev\.cargo\bin` | directory is not on the default PATH of new shells; scripts/CI must resolve the binary |
+| MSRV | **1.95** | imposed by `yara-x` 1.25.0 (`rust-version = 1.95.0`) |
+| Targets | Windows 11 x86_64 (primary); Linux x86_64 (CI/portability) | the development host used so far is Windows 10 x86_64 (build 19045); Linux not run yet; macOS is not a tested target in v0.1 |
+| C compiler | MSVC Build Tools (VS 2022/2026 present; `cl.exe` 14.44 located) | required for bundled `rusqlite` (SQLite C) |
+| CMake | installed (not required by v0.1) | LIEF deferred; see ADR-0005 |
+| `protoc` / `clang` / Python | absent in the environment | not required by the chosen stack; YARA-X generates code in pure Rust |
+| Docker / WSL2 | installed; Ubuntu and docker-desktop available | optional for the real ClamAV integration test (Phase 2) |
+| ClamAV / classic YARA | not installed | ClamAV is optional and external; the YARA engine is the YARA-X crate |
 
-## 2. Dependências de produção
+## 2. Production dependencies
 
-Legenda de fase: `1` = Fase 1 (v0.1), `2` = Fase 2, `3` = Fase 3 (MCP),
-`4` = Fase 4.
+Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
+`4` = Phase 4.
 
-| Crate | Versão | Licença | Fase | Papel e justificativa |
+| Crate | Version | License | Phase | Role and rationale |
 |---|---|---|---|---|
-| `clap` | 4.6.10 | MIT/Apache-2.0 | 1 | CLI declarativa (derive, `env`, help). Padrão do ecossistema; gera exit 2 consistente |
-| `serde` | 1.0.230 | MIT/Apache-2.0 | 1 | Modelos serializáveis; fonte única dos contratos JSON |
-| `serde_json` | 1.0.157 | MIT/Apache-2.0 | 1 | Saída JSON e parsing de respostas de motor |
-| `rusqlite` | 0.44.0 (`bundled`) | MIT | 1 | SQLite embutido sem dependência do sistema (ADR-0006) |
-| `yara-x` | 1.25.0 (features default) | BSD-3-Clause | 1 | Motor de assinaturas em processo (ADR-0003). Traz `wasmtime` 48.x transitivo |
-| `goblin` | 0.10.7 | MIT | 1 | Parsing PE/ELF/Mach-O em Rust puro (ADR-0005) |
-| `infer` | 0.22.0 | MIT | 1 | Estimativa de MIME para formatos não interpretados; detecção dos formatos analisados é própria |
-| `sha2` | 0.11.3 | MIT/Apache-2.0 | 1 | SHA-256 em streaming |
-| `sha1` | 0.11.0 | MIT/Apache-2.0 | 1 | SHA-1 em streaming (compatibilidade) |
-| `md-5` | 0.11.0 | MIT/Apache-2.0 | 1 | MD5 em streaming (compatibilidade) |
-| `hex` | 0.4.3 | MIT/Apache-2.0 | 1 | Codificação hexadecimal de digests |
-| `regex` | 1.13.2 | MIT/Apache-2.0 | 1 | Extração de indicadores e heurísticas de script (Fase 2); padrões fixos no código |
-| `thiserror` | 2.0.21 | MIT/Apache-2.0 | 1 | Erros tipados no núcleo; sem `anyhow` em biblioteca |
-| `tracing` | 0.1.45 | MIT | 1 | Log estruturado em stderr |
-| `tracing-subscriber` | 0.3.24 | MIT | 1 | Formatação/filtro de log |
-| `chrono` | 0.4.46 | MIT/Apache-2.0 | 1 | Timestamps RFC 3339 UTC; já transitivo via rmcp |
-| `uuid` | 1.29.3 (features `v7`, `serde`) | Apache-2.0/MIT | 1 | `analysis_id` ordenável por tempo |
-| `toml` | 1.2.3 | MIT/Apache-2.0 | 1 | Configuração TOML (ADR-0011) |
-| `directories` | 6.0.0 | MIT/Apache-2.0 | 1 | Diretório local de dados por plataforma |
-| `schemars` | 1.2.3 | MIT | 1/3 | JSON Schema derivado dos tipos; usado pelo MCP e exportado em `schemas/` |
-| `zip` | 9.10.0 (features mínimas de leitura/deflate) | MIT | 2 | Inspeção de ZIP sem extração (ADR-0010) |
-| `ureq` | 3.6.0 | MIT/Apache-2.0 | 2 | HTTPS bloqueante para `rules update --from URL`; sem tokio no núcleo |
-| `rmcp` | 3.16.0 (features `server`, `transport-io`, macros/default) | Apache-2.0 | 3 | SDK oficial Rust do MCP (ADR-0009) |
-| `tokio` | 1.55.0 (features `rt-multi-thread`, `macros`, `io-std`, `signal`) | MIT | 3 | Runtime apenas do servidor MCP |
+| `clap` | 4.6.10 | MIT/Apache-2.0 | 1 | Declarative CLI (derive, `env`, help). Ecosystem standard; produces consistent exit 2 |
+| `serde` | 1.0.230 | MIT/Apache-2.0 | 1 | Serializable models; single source for JSON contracts |
+| `serde_json` | 1.0.157 | MIT/Apache-2.0 | 1 | JSON output and engine response parsing |
+| `rusqlite` | 0.44.0 (`bundled`) | MIT | 1 | Bundled SQLite with no system dependency (ADR-0006) |
+| `yara-x` | 1.25.0 (default features) | BSD-3-Clause | 1 | In-process signature engine (ADR-0003). Pulls in transitive `wasmtime` 48.x |
+| `goblin` | 0.10.7 | MIT | 1 | PE/ELF/Mach-O parsing in pure Rust (ADR-0005) |
+| `infer` | 0.22.0 | MIT | 1 | MIME estimation for uninterpreted formats; detection of analyzed formats is custom |
+| `sha2` | 0.11.3 | MIT/Apache-2.0 | 1 | Streaming SHA-256 |
+| `sha1` | 0.11.0 | MIT/Apache-2.0 | 1 | Streaming SHA-1 (compatibility) |
+| `md-5` | 0.11.0 | MIT/Apache-2.0 | 1 | Streaming MD5 (compatibility) |
+| `hex` | 0.4.3 | MIT/Apache-2.0 | 1 | Hexadecimal encoding of digests |
+| `regex` | 1.13.2 | MIT/Apache-2.0 | 1 | Indicator extraction and script heuristics (Phase 2); fixed patterns in code |
+| `thiserror` | 2.0.21 | MIT/Apache-2.0 | 1 | Typed errors in the core; no `anyhow` in the library |
+| `tracing` | 0.1.45 | MIT | 1 | Structured logging to stderr |
+| `tracing-subscriber` | 0.3.24 | MIT | 1 | Log formatting/filtering |
+| `chrono` | 0.4.46 | MIT/Apache-2.0 | 1 | RFC 3339 UTC timestamps; already transitive via rmcp |
+| `uuid` | 1.29.3 (feature `v7`) | Apache-2.0/MIT | 1 | Time-sortable `analysis_id` |
+| `toml` | 1.2.3 | MIT/Apache-2.0 | 1 | TOML configuration (ADR-0011) |
+| `directories` | 6.0.0 | MIT/Apache-2.0 | 1 | Per-platform local data directory |
+| `schemars` | 1.2.3 | MIT | 3 | JSON Schema derived from types for MCP and exported in `schemas/` |
+| `zip` | 9.10.0 (minimal read/deflate features) | MIT | 2 | ZIP inspection without extraction (ADR-0010) |
+| `ureq` | 3.6.0 | MIT/Apache-2.0 | 1 (VirusTotal) / 2 (`rules update`) | Blocking HTTPS for `rules update --from URL` and the VirusTotal SHA-256 lookup; no tokio in the core |
+| `rmcp` | 3.16.0 (features `server`, `transport-io`, macros/default) | Apache-2.0 | 3 | Official Rust MCP SDK (ADR-0009) |
+| `tokio` | 1.55.0 (features `rt-multi-thread`, `macros`, `io-std`, `signal`) | MIT | 3 | Runtime for the MCP server only |
 
-Notas:
+Notes:
 
-- `yara-x` 1.25.0 exige Rust 1.95. O build usa geração de código em Rust puro
-  (`generate-proto-code` → `protobuf-codegen`/`protobuf-parse`); não requer o
-  binário `protoc`. A dependência transitiva `wasmtime` 48.0.10 (não opcional
-  em alvos não-WASM) é o principal item de monitoramento de segurança e
-  tamanho do build; ver ADR-0003.
-- `chrono` é usado em vez de `time` para não duplicar bibliotecas de data,
-  já que `rmcp` traz `chrono` por default.
-- `tokio` não entra no pipeline; o núcleo permanece síncrono.
-- `regex` é usada com padrões estáticos e entrada limitada; nunca com regex
-  fornecida pelo usuário na v0.1.
-- `clap_complete`, `comfy-table`, `indicatif`, `tera`/`minijinja`, `reqwest`
-  não são adotados: completions/UI ficam para quando houver demanda; os
-  renderizadores são funções Rust testáveis.
+- `yara-x` 1.25.0 requires Rust 1.95. The build uses pure-Rust code generation
+  (`generate-proto-code` → `protobuf-codegen`/`protobuf-parse`); it does not
+  require the `protoc` binary (confirmed by Gate G0). The transitive dependency
+  `wasmtime` 48.0.12 (resolved in `Cargo.lock`, not optional on non-WASM
+  targets) is the main item to monitor for security and build size; see
+  ADR-0003.
+- `chrono` is used instead of `time` to avoid duplicating date libraries, since
+  `rmcp` brings `chrono` by default.
+- `tokio` does not enter the pipeline; the core remains synchronous.
+- `regex` is used with static patterns and bounded input; never with
+  user-supplied regex in v0.1.
+- `clap_complete`, `comfy-table`, `indicatif`, `tera`/`minijinja`, and `reqwest`
+  are not adopted: completions/UI wait until there is demand; renderers are
+  testable Rust functions.
+- HashDB is local and offline and adds no dependency beyond `sha2` and the
+  standard library (`HashSet`); its limits are fixed constants (`LIM-013`).
+- VirusTotal uses `ureq` only for the opt-in SHA-256 lookup; the API key comes
+  from an environment variable and is never stored in configuration.
 
-## 3. Dependências de desenvolvimento
+## 3. Development dependencies
 
-| Crate | Versão | Papel |
+| Crate | Version | Role |
 |---|---|---|
-| `tempfile` | 3.27.0 | diretórios isolados de teste (`NETHR_HOME`, DB, output) |
-| `assert_cmd` | 2.2.2 | executar o binário `nethr` em testes de integração |
-| `predicates` | 3.1.4 | asserções sobre stdout/stderr/exit code |
+| `tempfile` | 3.27.0 | isolated test directories (`NETHR_HOME`, DB, output) |
+| `assert_cmd` | 2.2.2 | run the `nethr` binary in integration tests |
+| `predicates` | 3.1.4 | assertions on stdout/stderr/exit code |
 
-Ferramentas externas de verificação (não são dependências do crate):
+External verification tools (not crate dependencies):
 `cargo fmt`, `cargo clippy`, `cargo audit`, `cargo deny`, `cargo llvm-cov`
-(opcional). Nenhuma está presumida instalada no ambiente atual.
+(optional). None is assumed installed in the current environment.
 
-## 4. Avaliados e não adotados (agora)
+## 4. Evaluated and not adopted (now)
 
-| Tecnologia | Versão avaliada | Motivo |
+| Technology | Evaluated version | Reason |
 |---|---|---|
-| `lief` (bindings oficiais Rust) | 1.0.0 (Apache-2.0, MSRV 1.85) | `lief-ffi`/`lief-build` baixam artefatos nativos via rede em tempo de build; C++ nativo pesado; desnecessário para v0.1. Spike na Fase 4 (ADR-0005) |
-| `object` | 0.41.1 | parser unificado; sobrepõe-se ao goblin sem caso concreto; reavaliar se necessário |
-| `pelite` | 0.10.0 | só PE; não cobre ELF |
-| `clamav-client` | 2.3.0 | protocolo pequeno; implementação própria dá controle de timeouts/limites sem dependência (ADR-0004) |
-| ClamAV linkado (`libclamav`) | GPL-2.0 | contaminação de licença e build nativo; integração é externa (ADR-0004) |
-| `sqlx` / `diesel` | — | complexidade async/ORM sem necessidade para o schema v1 (ADR-0006) |
-| `anyhow` | 1.0.105 | erros tipados no núcleo; dispensável na v0.1 |
-| ML/ONNX, YARA clássico, Python/Node bridge | — | fora de escopo; YARA-X cobre assinaturas (ADR-0003) |
+| `lief` (official Rust bindings) | 1.0.0 (Apache-2.0, MSRV 1.85) | `lief-ffi`/`lief-build` download native artifacts over the network at build time; heavy native C++; unnecessary for v0.1. Spike in Phase 4 (ADR-0005) |
+| `object` | 0.41.1 | unified parser; overlaps goblin without a concrete case; re-evaluate if needed |
+| `pelite` | 0.10.0 | PE only; does not cover ELF |
+| `clamav-client` | 2.3.0 | small protocol; an in-house implementation gives timeout/limit control without a dependency (ADR-0004) |
+| Linked ClamAV (`libclamav`) | GPL-2.0 | license contamination and native build; integration is external (ADR-0004) |
+| `sqlx` / `diesel` | — | async/ORM complexity not needed for schema v1 (ADR-0006) |
+| `anyhow` | 1.0.105 | typed errors in the core; dispensable in v0.1 |
+| ML/ONNX, classic YARA, Python/Node bridge | — | out of scope; YARA-X covers signatures (ADR-0003) |
 
-## 5. Licenças
+## 5. Licenses
 
-- Todas as dependências de produção listadas são permissivas (MIT, Apache-2.0,
-  BSD-3-Clause) e compatíveis com uma licença permissiva do projeto.
-- ClamAV (GPL-2.0) permanece um processo externo; o projeto não distribui nem
-  linka código GPL.
-- A licença do projeto ainda está em aberto (recomendação: `MIT OR
-  Apache-2.0`). Definida antes da Fase 1, com arquivo `LICENSE` correspondente.
+- All listed production dependencies are permissive (MIT, Apache-2.0,
+  BSD-3-Clause) and compatible with a permissive project license.
+- ClamAV (GPL-2.0) remains an external process; the project does not distribute
+  or link GPL code.
+- The project license is still open (recommendation: `MIT OR Apache-2.0`).
+  Defined before Phase 1, with a corresponding `LICENSE` file.
 
-## 6. Requisitos de build
+## 6. Build requirements
 
 1. Rust 1.95+ (local: 1.98.0 via `C:\Users\caosdev\.cargo\bin`).
-2. MSVC Build Tools com `cl.exe` e Windows SDK (para SQLite C via `rusqlite`).
-3. Acesso ao crates.io no primeiro build (ou vendor cache); builds
-   subsequentes com `--locked` são offline após `cargo fetch`.
-4. Nenhum download em tempo de build além do próprio Cargo (sem `lief-build`,
-   sem `protoc`).
-5. Docker (opcional): teste de integração real com ClamAV na Fase 2.
+2. MSVC Build Tools with `cl.exe` and Windows SDK (for SQLite C via `rusqlite`).
+3. Access to crates.io on the first build (or vendor cache); subsequent builds
+   with `--locked` are offline after `cargo fetch`.
+4. No build-time downloads beyond Cargo itself (no `lief-build`, no `protoc`).
+5. Docker (optional): real ClamAV integration test in Phase 2.
 
-## 7. Estratégia de reprodução e atualização
+## 7. Reproducibility and update strategy
 
-- `Cargo.lock` commitado; CI e releases usam `cargo build --locked`.
-- `cargo deny check` cobre licenças, avisos e duplicatas; `cargo audit` cobre
-  RUSTSEC. Falha crítica bloqueia release.
-- Atualização de dependência exige: changelog lido, `cargo test` + clippy +
-  fmt, nota no `CHANGELOG.md`; mudança de arquitetura/licença/segurança exige
-  ADR.
-- Versões deste arquivo são atualizadas junto com o `Cargo.toml`.
+- `Cargo.lock` committed; CI and releases use `cargo build --locked`.
+- `cargo deny check` covers licenses, advisories, and duplicates; `cargo audit`
+  covers RUSTSEC. Critical failure blocks release.
+- Dependency update requires: changelog read, `cargo test` + clippy + fmt, note
+  in `CHANGELOG.md`; architecture/license/security change requires an ADR.
+- Versions in this file are updated together with `Cargo.toml`.
 
-## 8. O que foi realmente validado até agora
+## 8. What has actually been validated so far
 
-| Verificação | Resultado |
+| Verification | Result |
 |---|---|
-| Disponibilidade e metadados das versões no crates.io (`cargo info`/`cargo search`) | Sim, em 2026-12-21 |
-| Rust 1.98.0 e MSVC presentes | Sim (`rustc --version`, `cl.exe` localizado) |
-| Build de spike com as dependências | **Não executado ainda** — Gate G0 |
-| Testes de integração com ClamAV real | Não executado (sem ClamAV; Docker disponível) |
-| Consistência de features do `rmcp`/`yara-x` em compilação | Não executada; confirmar no Gate G0 |
+| Availability and metadata of versions on crates.io (`cargo info`/`cargo search`) | Yes, on 2026-12-21 |
+| Rust 1.98.0 and MSVC present | Yes (`rustc --version`, `cl.exe` located) |
+| Gate G0 release build of all Phase 1 dependencies | **Passed** on 2026-12-21: exit 0, 308.6 s, 391 packages in `Cargo.lock`, no `protoc`/`clang` |
+| Gate G0 YARA-X + bundled SQLite smoke tests | **Passed**: 2 tests, 0 failures (`cargo test --test gate_g0 --locked`) |
+| Feature consistency of `yara-x` at compile time | Confirmed by Gate G0 (default features, in-process compile/scan/timeout API present) |
+| Integration tests with real ClamAV | Not run (ClamAV not installed; Docker available) — Phase 2 |
+| Full build with `ureq` (VirusTotal) and the HashDB/VirusTotal engines | **Passed** on 2026-12-21: `cargo build --release --locked` exit 0 (148.8 s incremental after Gate G0; binary 32,455,680 bytes) |
+| fmt / clippy / tests on the full build | **Passed**: `cargo fmt --check`, `cargo clippy --all-targets --locked -D warnings`, `cargo test --workspace --locked` with 104 passed, 0 failed (`TESTING.md` §9). VirusTotal behavior verified only against a loopback fake server |
+| Linux build and tests | Not run yet |
+| `cargo audit` / `cargo deny` | Not run (tools not installed) |
+| `rmcp` / `tokio` compile and behavior | Not run — Phase 3 (not in `Cargo.toml` yet) |

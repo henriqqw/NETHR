@@ -1,75 +1,75 @@
-# 002 — Pipeline de análise, findings e veredicto
+# 002 — Analysis pipeline, findings, and verdict
 
-Status: rascunho para aprovação · Versão do documento: 0.1 · Data: 2026-12-21
+Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 
-Contrato canônico do que acontece entre "um caminho de arquivo" e "um relatório
-com veredicto". Limites numéricos são definidos em
-[007](007-security-and-limits.md); aqui eles são referenciados por `LIM-xxx`.
+Canonical contract for what happens between "a file path" and "a report with a
+verdict". Numeric limits are defined in
+[007](007-security-and-limits.md); here they are referenced by `LIM-xxx`.
 
-## 1. Estágios
+## 1. Stages
 
-O orquestrador executa os estágios nesta ordem. Falha em estágio não fatal é
-registrada em `coverage.limitations` e a execução continua quando faz sentido.
+The orchestrator runs the stages in this order. A non-fatal stage failure is
+recorded in `coverage.limitations` and execution continues when it makes sense.
 
-| # | Estágio | Entrada | Saída | Falha é fatal? |
+| # | Stage | Input | Output | Failure is fatal? |
 |---|---|---|---|---|
-| 1 | Resolver entrada | caminho(s) | lista ordenada de arquivos | Sim, se nada puder ser analisado |
-| 2 | Checagens de política | metadados do arquivo | aceito / recusado | Sim, se recusado (`E_POLICY_*`) |
-| 3 | Abrir e identificar | handle somente leitura | formato + tamanho + MIME estimado | Não: `unknown` |
-| 4 | Hash | handle / stream | sha256, sha1, md5 | Sim, se E/S falhar |
-| 5 | Analisadores estáticos | bytes limitados (LIM-002) | metadados, indicadores, findings | Não |
-| 6 | Motores de assinatura | handle, caminho, regras | findings de assinatura | Não |
-| 7 | Consolidação | findings + execuções | veredicto + razões + cobertura | — |
-| 8 | Persistência | relatório tipado | `analysis_id` | Por padrão sim (`E_STORAGE`); `--no-store` pula |
-| 9 | Renderização | relatório tipado | JSON / Markdown / HTML / texto | Sim, só para o formato pedido |
+| 1 | Resolve input | path(s) | sorted list of files | Yes, if nothing can be analyzed |
+| 2 | Policy checks | file metadata | accepted / rejected | Yes, if rejected (`E_POLICY_*`) |
+| 3 | Open and identify | read-only handle | format + size + estimated MIME | No: `unknown` |
+| 4 | Hash | handle / stream | sha256, sha1, md5 | Yes, if I/O fails |
+| 5 | Static analyzers | limited bytes (LIM-002) | metadata, indicators, findings | No |
+| 6 | Signature engines | handle, path, rules | signature findings | No |
+| 7 | Consolidation | findings + runs | verdict + reasons + coverage | — |
+| 8 | Persistence | typed report | `analysis_id` | Yes by default (`E_STORAGE`); `--no-store` skips |
+| 9 | Rendering | typed report | JSON / Markdown / HTML / text | Yes, only for the requested format |
 
-Regras:
+Rules:
 
-- O arquivo é aberto uma vez para leitura. O hash lê o arquivo inteiro em
-  streaming. Analisadores estáticos leem no máximo `LIM-002` bytes a partir do
-  início; motores de assinatura recebem o arquivo completo quando a API permite
-  (YARA-X) ou o stream completo (ClamAV), respeitando `LIM-001`.
-- Nenhum byte da amostra é executado, interpretado por shell ou entregue a um
-  aplicativo externo.
-- O orquestrador é síncrono e independente de CLI/MCP/serialização. A camada
-  MCP o chama via `spawn_blocking`; a CLI chama diretamente.
+- The file is opened once for reading. The hash reads the entire file in
+  streaming mode. Static analyzers read at most `LIM-002` bytes from the
+  beginning; signature engines receive the complete file when the API allows
+  (YARA-X) or the complete stream (ClamAV), respecting `LIM-001`.
+- No sample byte is executed, interpreted by a shell, or handed to an external
+  application.
+- The orchestrator is synchronous and independent of CLI/MCP/serialization. The
+  MCP layer calls it via `spawn_blocking`; the CLI calls it directly.
 
-## 2. Ordem determinística
+## 2. Deterministic order
 
-- Entradas de lote são ordenadas por caminho relativo final antes da execução
-  (ordem lexicográfica por componente de caminho, independente de locale).
-- Findings são ordenados por: severidade (critical > high > medium > low > info),
-  depois `source.type`, `code`, `finding_key`.
-- Indicadores são ordenados por `(kind, value, offset)`.
-- `created_at`, `analysis_id` e durações são metadados e não participam da
-  ordenação nem do determinismo do conteúdo analítico.
+- Batch inputs are sorted by final relative path before execution
+  (lexicographic order by path component, independent of locale).
+- Findings are sorted by: severity (critical > high > medium > low > info),
+  then `source.type`, then `finding_key`.
+- Indicators are sorted by `(kind, value, offset)`.
+- `created_at`, `analysis_id`, and durations are metadata and do not participate
+  in ordering or in the determinism of the analytical content.
 
-## 3. Identificação de formato
+## 3. Format identification
 
-Detecção por conteúdo. A extensão pode ser usada apenas como dica secundária
-para escolher o rótulo de script depois de confirmado conteúdo textual.
+Detection by content. The extension may be used only as a secondary hint to
+choose the script label after textual content is confirmed.
 
-| `format.id` | Regra de conteúdo | Analisador específico |
+| `format.id` | Content rule | Specific analyzer |
 |---|---|---|
-| `pe` | assinatura `MZ` e assinatura `PE\0\0` no offset apontado por `e_lfanew`, dentro dos limites | `pe` |
-| `elf` | assinatura `\x7fELF` | `elf` |
-| `zip` | assinatura de local file header, central directory ou empty archive | `zip` (Fase 2) |
-| `pdf` | `%PDF-` nos primeiros 1024 bytes | `pdf` (Fase 4) |
-| `ole` | assinatura D0 CF 11 E0 A1 B1 1A E1 | `ole` (Fase 4) |
-| `script.powershell` \| `script.javascript` \| `script.python` \| `script.shell` \| `script.batch` | conteúdo textual + shebang/marcadores do idioma ou extensão conhecida como dica | `script` (Fase 2) |
-| `text` | conteúdo majoritariamente textual legível, sem formato reconhecido | `strings` |
-| `binary` | nenhum dos acima | `strings` |
+| `pe` | `MZ` signature and `PE\0\0` signature at the offset pointed to by `e_lfanew`, within limits | `pe` |
+| `elf` | `\x7fELF` signature | `elf` |
+| `zip` | local file header, central directory, or empty archive signature | `zip` (Phase 2) |
+| `pdf` | `%PDF-` in the first 1024 bytes | `pdf` (Phase 4) |
+| `ole` | D0 CF 11 E0 A1 B1 1A E1 signature | `ole` (Phase 4) |
+| `script.powershell` \| `script.javascript` \| `script.python` \| `script.shell` \| `script.batch` | textual content + shebang/language markers or known extension as a hint | `script` (Phase 2) |
+| `text` | mostly readable textual content, without a recognized format | `strings` |
+| `binary` | none of the above | `strings` |
 
-`format.mime` é estimado (tabela estática inicial, sem dependência de base
-externa); `format.description` é texto curto determinístico. Um executável PE
-com extensão `.txt` continua sendo `pe`. A extensão original é preservada em
-`sample.file_name`.
+`format.mime` is estimated (initial static table, no external database
+dependency); `format.description` is a short deterministic text. A PE
+executable with a `.txt` extension remains `pe`. The original extension is
+preserved in `sample.file_name`.
 
-Se o cabeçalho de um formato reconhecido estiver truncado ou malformado, o
-analisador retorna erro de análise (não pânico), registra limitação e adiciona
-finding `format.malformed_<formato>` com severidade `low`.
+If the header of a recognized format is truncated or malformed, the analyzer
+returns an analysis error (not a panic), records a limitation, and adds finding
+`format.malformed_<format>` with severity `low`.
 
-## 4. Modelo de dados
+## 4. Data model
 
 ### 4.1 Finding
 
@@ -101,55 +101,55 @@ finding `format.malformed_<formato>` com severidade `low`.
 }
 ```
 
-Campos:
+Fields:
 
-| Campo | Tipo | Regra |
+| Field | Type | Rule |
 |---|---|---|
-| `finding_key` | string | único na análise; `<source.type>:<code>` (ex.: `yara:<rule_identifier>`, `clamav:<signature>`, `pe:<code>`) |
+| `finding_key` | string | unique within the analysis; `<source.type>:<code>` (e.g., `yara:<rule_identifier>`, `clamav:<signature>`, `hashdb:sha256:<hash>`, `virustotal:sha256:<hash>`, `pe:<code>`) |
 | `category` | enum | `signature`, `heuristic`, `format_anomaly`, `metadata` |
 | `severity` | enum | `info`, `low`, `medium`, `high`, `critical` |
 | `confidence` | enum | `low`, `medium`, `high` |
-| `title` | string | curto, determinístico, sem conteúdo da amostra não sanitizado |
-| `description` | string | explica o achado; nunca instrui o leitor a executar algo |
-| `source.type` | enum | `yara`, `clamav`, `hashlist`, `pe`, `elf`, `zip`, `script`, `strings`, `document` |
-| `source.name` | string | nome do analisador/motor (`yara-x`, `clamav`, `pe`, `elf`…) |
-| `source.version` | string ou null | versão do motor quando aplicável |
-| `source.rule` | string ou null | nome da regra/assinatura quando aplicável |
-| `tags` | array de string | limitado a 32 itens, 64 chars cada |
-| `evidence` | array | máximo 16 itens por finding; cada `value` ≤ `LIM-006` bytes; `truncated` indica corte |
+| `title` | string | short, deterministic, without unsanitized sample content |
+| `description` | string | explains the finding; never instructs the reader to execute something |
+| `source.type` | enum | `yara`, `clamav`, `hashdb`, `virustotal`, `pe`, `elf`, `zip`, `script`, `strings`, `document` |
+| `source.name` | string | analyzer/engine name (`yara-x`, `clamav`, `hashdb`, `virustotal`, `pe`, `elf`…) |
+| `source.version` | string or null | engine version when applicable |
+| `source.rule` | string or null | rule/signature name when applicable |
+| `source.rule_namespace` | string, optional | namespace when applicable (YARA uses `default` in v0.1) |
+| `tags` | array of string | limited to 32 items, 64 chars each |
+| `evidence` | array | maximum 16 items per finding; each `value` ≤ `LIM-006` bytes; `truncated` indicates cut |
 
-`source.rule_namespace` é opcional. Todo item de evidência originado da amostra
-é **dado não confiável**: nunca é interpretado, renderizado como HTML ou
-copiado para um shell.
+`source.rule_namespace` is optional. `source.version` and `source.rule` are
+string-or-null. Every evidence item originating from the sample is **untrusted
+data**: it is never interpreted, rendered as HTML, or copied to a shell.
 
-Deduplicação: se dois achados geram a mesma `finding_key`, mantém-se o de maior
-severidade; empate preserva o primeiro em ordem determinística e incrementa
-`confidence` apenas se ambos vierem de fontes distintas (caso contrário,
-descarta-se o duplicado). O motor nunca emite `finding_key` vazia.
+Deduplication: if two findings generate the same `finding_key`, the one with the
+highest severity is kept; a tie preserves the first in deterministic order and
+increments `confidence` only if both come from distinct sources (otherwise, the
+duplicate is discarded). The engine never emits an empty `finding_key`.
 
-`evidence[].offset` é o offset em bytes no arquivo quando conhecido; `null`
-quando não se aplica. Evidência de strings longas é truncada para
-`LIM-006` bytes com `truncated: true`.
+`evidence[].offset` is the byte offset in the file when known; `null` when it
+does not apply. Evidence of long strings is truncated to `LIM-006` bytes with
+`truncated: true`.
 
-### 4.2 Indicadores
+### 4.2 Indicators
 
-Indicadores extraídos (URLs, domínios, IPs, caminhos) não são findings por si
-só. Vão em `indicators[]`:
+Extracted indicators (URLs, domains, IPs, paths) are not findings by
+themselves. They go in `indicators[]`:
 
 ```json
 { "kind": "url", "value": "http://example.invalid/a", "offset": 1024, "source": "strings" }
 ```
 
 `kind` ∈ `url`, `domain`, `ipv4`, `ipv6`, `email`, `windows_path`, `unix_path`.
-Máximo `LIM-007` indicadores por análise; excedente marca
-`coverage.limitations` com `INDICATORS_TRUNCATED`. Valores são truncados em
-`LIM-006` bytes. Extração inicial na Fase 1: URLs `http(s)://`, IPv4 e caminhos
-Windows/Unix por regex limitada sobre strings extraídas. Sem resolução DNS,
-sem rede.
+Maximum `LIM-007` indicators per analysis; excess marks `coverage.limitations`
+with `INDICATORS_TRUNCATED`. Values are truncated at `LIM-006` bytes. Initial
+extraction in Phase 1: `http(s)://` URLs, IPv4, and Windows/Unix paths via
+limited regex over extracted strings. No DNS resolution, no network.
 
-### 4.3 Execução de checagem
+### 4.3 Check run
 
-Cada analisador e motor selecionado gera um registro em `coverage.checks`:
+Each selected analyzer and engine generates a record in `coverage.checks`:
 
 ```json
 {
@@ -166,123 +166,221 @@ Cada analisador e motor selecionado gera um registro em `coverage.checks`:
 ```
 
 `kind` ∈ `analyzer`, `engine`. `status` ∈ `ok`, `skipped`, `error`,
-`timeout`, `unavailable`. Regra de cobertura:
+`timeout`, `unavailable`. Coverage rule:
 
-- `coverage.complete` é `true` somente se todo analisador/motor **selecionado e
-  aplicável** terminou com `status: ok` e nenhum limite de leitura/truncamento
-  que reduza o escopo foi atingido.
-- Motor em `auto` que não está disponível é registrado como `unavailable`, não
-  conta como selecionado e **não** torna a cobertura incompleta. Motor pedido
-  explicitamente (lista nomeada em `--engines`/config) e indisponível torna a
-  cobertura incompleta.
-- `skipped` por ausência de regras, formato não aplicável ou opção desligada
-  registra motivo em `detail`; só torna a cobertura incompleta quando a
-  checagem foi selecionada explicitamente.
-- Truncamentos de strings, indicadores ou findings são registrados em
-  `coverage.limitations` com código estável (ex.: `STRINGS_TRUNCATED`) e tornam
+- `coverage.complete` is `true` only if every analyzer/engine **selected and
+  applicable** finished with `status: ok` and no read/truncation limit that
+  reduces scope was reached.
+- An engine in `auto` that is enabled but not available is recorded as
+  `unavailable` (detail states the reason), does not count as selected, and
+  **does not** make coverage incomplete. An engine with `enabled = false` is
+  not selected in `auto` and does not appear in checks. An engine requested
+  explicitly (named list in `--engines`/config) and unavailable makes coverage
+  incomplete.
+- `skipped` due to absence of rules, inapplicable format, or an option turned
+  off records the reason in `detail`; it makes coverage incomplete only when the
+  check was selected explicitly.
+- Truncations of strings, indicators, or findings are recorded in
+  `coverage.limitations` with a stable code (e.g., `STRINGS_TRUNCATED`) and make
   `coverage.complete = false`.
 
-Códigos de limitação iniciais (lista fechada para a v0.1; novos códigos exigem
-atualização desta spec): `ANALYSIS_BYTES_TRUNCATED`, `STRINGS_TRUNCATED`,
+Initial limitation codes (closed list for v0.1; new codes require updating this
+spec): `ANALYSIS_BYTES_TRUNCATED`, `STRINGS_TRUNCATED`,
 `INDICATORS_TRUNCATED`, `FINDINGS_TRUNCATED`, `ENGINE_TIMEOUT`, `ENGINE_ERROR`,
-`ENGINE_UNAVAILABLE`, `ARCHIVE_LIMIT`, `FORMAT_MALFORMED`, `RULES_EMPTY`,
-`RULES_COMPILE_ERROR`.
+`ENGINE_UNAVAILABLE`, `ARCHIVE_LIMIT`, `FORMAT_MALFORMED`,
+`FORMAT_ANALYZER_UNAVAILABLE`, `RULES_EMPTY`, `RULES_COMPILE_ERROR`,
+`RULES_LIMIT`, `HASHDB_LIMIT`, `WALK_DEPTH_LIMIT`.
 
-## 5. Mapeamento de fontes para findings
+### 4.4 Analysis metadata
 
-### 5.1 YARA-X (Fase 1)
+The analysis object includes a `metadata` object. It has a `strings` array;
+each item is `{ "value": "...", "offset": 0, "encoding": "ascii" | "utf16le",
+"truncated": false }`. When applicable, `metadata` also contains `pe` and/or
+`elf` objects:
 
-- Cada regra que casar gera um finding com `finding_key = "yara:<rule>"`,
-  onde `<rule>` é o identificador da regra YARA. Todas as regras são
-  compiladas no namespace `default` (spec 004 §3.2).
-- `severity`: meta `nethr_severity` com valor em `info|low|medium|high|critical`
-  (case-insensitive). Ausente ou inválido → `medium`, e a regra usa
-  `confidence: high` por padrão. Severidade inválida não invalida o match.
-- `confidence`: `high` (match de assinatura exata). Meta opcional
-  `nethr_confidence` em `low|medium|high` pode reduzir; nunca aumenta para além
-  de `high`.
+- `pe`: `machine` (string), `is_64bit` (bool), `timestamp` (u32),
+  `entry_point` (u64), `image_base` (u64), `subsystem` (string),
+  `has_signature` (bool), `sections` (`[{ "name", "virtual_size", "raw_size",
+  "raw_offset", "entropy" }]`), `imports` (`[{ "dll", "functions": [string]
+  }]`), `exports` (`[string]`).
+- `elf`: `class` (`"32"` or `"64"`), `endianness` (`"little"` or `"big"`),
+  `kind` (`"executable"`, `"shared"`, `"relocatable"`, `"core"`, or
+  `"unknown"`), `machine` (string), `entry` (u64), `interpreter` (string or
+  null), `sections` (`[{ "name", "size", "entropy" }]`), `libraries`
+  (`[string]`).
+
+`metadata` contains only data extracted by the analyzers, within the
+configured limits; it is persisted in the report snapshot and is untrusted
+sample-derived data.
+
+## 5. Mapping of sources to findings
+
+### 5.1 YARA-X (Phase 1)
+
+- Each matching rule generates a finding with `finding_key = "yara:<rule>"`,
+  where `<rule>` is the YARA rule identifier. All rules are compiled in the
+  `default` namespace (spec 004 §3.2).
+- `severity`: `nethr_severity` meta with a value in
+  `info|low|medium|high|critical` (case-insensitive). Missing or invalid →
+  `medium`, and the rule uses `confidence: high` by default. Invalid severity
+  does not invalidate the match.
+- `confidence`: `high` (exact signature match). Optional `nethr_confidence` meta
+  in `low|medium|high` may reduce it; never increases it beyond `high`.
 - `title`: `"YARA rule matched: <rule>"`.
-- `description`: meta `description` da regra, se presente, truncada e tratada
-  como dado; senão frase padrão determinística.
-- `tags`: tags da regra (limitadas).
-- Evidência: padrões casados fornecidos pelo YARA-X (limite por finding),
-  com offset quando disponível. Nunca incluir a regra inteira nem conteúdo
-  fora do match.
+- `description`: rule `description` meta, if present, truncated and treated as
+  data; otherwise a deterministic default sentence.
+- `tags`: rule tags (limited).
+- Evidence: matched patterns provided by YARA-X (limit per finding), with offset
+  when available. Never include the entire rule or content outside the match.
 
-### 5.2 ClamAV (Fase 2)
+### 5.2 ClamAV (Phase 2)
 
-- Resposta `FOUND` gera um finding `category: signature`, `severity: critical`,
-  `confidence: high`, `source.type: clamav`, `source.rule` = nome da assinatura
-  retornada, `finding_key = "clamav:<assinatura>"`.
-- Resposta `OK` não gera finding. Erro, timeout ou ausência do motor gera
-  `coverage.checks` com status correspondente; nunca gera veredicto `clean`.
+- A `FOUND` response generates a finding `category: signature`,
+  `severity: critical`, `confidence: high`, `source.type: clamav`,
+  `source.rule` = name of the returned signature,
+  `finding_key = "clamav:<signature>"`.
+- An `OK` response generates no finding. Error, timeout, or absence of the engine
+  generates `coverage.checks` with the corresponding status; never generates a
+  `clean` verdict.
 
-### 5.3 Analisadores estáticos (Fase 1)
+### 5.3 Static analyzers (Phase 1)
 
-PE e ELF produzem metadados estruturados (seções, imports etc.) além de
-findings apenas para anomalias definidas. Heurísticas iniciais:
+PE and ELF produce structured metadata (sections, imports, etc.) in addition to
+findings only for defined anomalies. Initial heuristics:
 
-| Código | Condição | Severidade | Confiança |
+| Code | Condition | Severity | Confidence |
 |---|---|---|---|
-| `pe.high_entropy_section` | seção com tamanho bruto ≥ 4096 bytes e entropia de Shannon ≥ 7.2 bits/byte | `medium` | `medium` |
-| `elf.high_entropy_section` | mesma condição, seção com flag `SHF_ALLOC` | `medium` | `medium` |
-| `pe.signature_present` | certificado Authenticode presente (metadado informativo, não atestação) | `info` | `high` |
-| `format.malformed_<formato>` | cabeçalho reconhecido mas incoerente/truncado | `low` | `high` |
+| `pe.high_entropy_section` | section with raw size ≥ 4096 bytes and Shannon entropy ≥ 7.2 bits/byte | `medium` | `medium` |
+| `elf.high_entropy_section` | same condition, section with `SHF_ALLOC` flag | `medium` | `medium` |
+| `pe.signature_present` | Authenticode certificate present (informative metadata, not attestation) | `info` | `high` |
+| `format.malformed_<format>` | recognized but incoherent/truncated header | `low` | `high` |
 
-Nenhuma heurística isolada eleva o veredicto a `malicious`. Ajustes de
-limiar exigem teste com corpus benigno e malicioso documentado em `TESTING.md`.
+No isolated heuristic raises the verdict to `malicious`. Threshold adjustments
+require a test with a benign and malicious corpus documented in `TESTING.md`.
 
-### 5.4 Heurísticas de script (Fase 2)
+### 5.4 Script heuristics (Phase 2)
 
-Conservadoras e por padrão `medium`/`low`, nunca `critical`. Regras iniciais:
-`script.powershell.encoded_command` (parâmetro `-EncodedCommand`/`-enc` com
-blob base64), `script.powershell.download_cradle` (`IEX` + `DownloadString`/
-`Invoke-WebRequest`/`WebClient`), `script.shell.curl_pipe` (download seguido de
-execução via pipe), `script.javascript.eval_decode` (`eval` + `atob`/`unescape`
-em texto curto), `script.generic.base64_blob` (blob base64 longo em script).
-Cada uma com evidência truncada e teste positivo/negativo. O threshold de
-comprimento do blob é constante documentada e testada.
+Conservative and by default `medium`/`low`, never `critical`. Initial rules:
+`script.powershell.encoded_command` (`-EncodedCommand`/`-enc` parameter with a
+base64 blob), `script.powershell.download_cradle` (`IEX` + `DownloadString`/
+`Invoke-WebRequest`/`WebClient`), `script.shell.curl_pipe` (download followed by
+execution via pipe), `script.javascript.eval_decode` (`eval` + `atob`/`unescape`
+in short text), `script.generic.base64_blob` (long base64 blob in script). Each
+with truncated evidence and a positive/negative test. The blob length threshold
+is a documented and tested constant.
 
-### 5.5 Listas de hashes offline (Fase 2)
+### 5.5 HashDB (mandatory; implemented)
 
-Formato de arquivo de texto: um SHA-256 hex (64 caracteres) por linha, linhas
-vazias e `#` ignoradas. Match → finding `category: signature`, `severity:
-critical`, `confidence: high`, `source.type: hashlist`. Listas são carregadas
-de caminhos configurados; nenhuma descarga automática.
+- Local, offline hash-database engine. Canonical engine name and `source.name`:
+  `hashdb`; `source.type: hashdb`.
+- Configuration: `engines.hashdb.enabled` (default `false`) and
+  `engines.hashdb.paths = []`.
+- Format: UTF-8 text, one SHA-256 hex (64 characters, case-insensitive) per
+  line; blank lines and lines starting with `#` are ignored; an invalid line is
+  a configuration error (`E_CONFIG`) with the line number.
+- Loaded into a `HashSet`; set digest = SHA-256 over the sorted hashes, one per
+  line, newline-terminated; `rule_count` = number of unique hashes.
+- Match: `category: signature`, `severity: critical`, `confidence: high`,
+  `source { "type": "hashdb", "name": "hashdb", "version": null, "rule": null }`,
+  `finding_key = "hashdb:sha256:<hash>"`, evidence
+  `{ "kind": "hash", "label": "sha256", "value": "<hash>", "offset": null,
+  "truncated": false }`, title `"SHA-256 matched local hash database"`, and a
+  deterministic description.
+- Limits: `LIM-013` (fixed constants in v0.1, not configurable): maximum 64
+  files, maximum 256 MiB total input bytes, maximum 5,000,000 unique hashes.
+  Exceeding a bound records limitation `HASHDB_LIMIT` and makes coverage
+  incomplete; the engine does not load beyond the limit. An unreadable file or
+  a file-level format failure is an engine error (`ENGINE_ERROR`) and the check
+  status is `error`.
+- Status: `unavailable` if disabled or no paths; `ready` when loaded; `error`
+  on failure. An explicitly requested unavailable engine makes coverage
+  incomplete; in `auto`, an unavailable engine does not.
+- HashDB is detection-capable when loaded with ≥ 1 hash and the check completed
+  `ok`.
+- Lists are loaded from configured paths; there is no automatic download.
 
-## 6. Política de veredicto
+### 5.6 VirusTotal (mandatory; implemented)
 
-Versão da política: `POLICY_VERSION = "1"` (registrada no relatório). A
-avaliação é determinística e usa apenas findings consolidados + cobertura +
-existência de checagens de detecção concluídas.
+- Engine name and `source.name`: `virustotal`; `source.type: virustotal`.
+- Configuration: `[engines.virustotal]` with `enabled = false`,
+  `api_key_env = "VT_API_KEY"`, `timeout_seconds = 30`, and
+  `api_base_url = "https://www.virustotal.com/api/v3"`. The API key is read
+  only from the environment variable named by `api_key_env`; it is never stored
+  in configuration and never printed in status, logs, or errors.
+- Only a SHA-256 lookup is performed: `GET {api_base_url}/files/{sha256}` with
+  header `x-apikey`. There is no file upload, ever; no sample bytes leave the
+  machine.
+- `api_base_url` validation: HTTPS is required, except that `http` is allowed
+  only for loopback hosts (`127.0.0.1`, `localhost`, `::1`) for tests; an
+  invalid value is `E_CONFIG`.
+- Response handling: the response body is limited to 256 KiB and parsed as
+  untrusted JSON; only integer stats are rendered, never vendor strings.
+  - HTTP 200 with `data.attributes.last_analysis_stats`: `malicious > 0` →
+    `critical` finding; `malicious == 0` and `suspicious > 0` → `medium`
+    finding; both `0` → no finding.
+  - HTTP 404 → no finding (check `ok`, detail `"no record for SHA-256"`).
+  - HTTP 401/403 → `ENGINE_ERROR` (detail must not include the key).
+  - HTTP 429 → `ENGINE_ERROR` (rate limited).
+  - Malformed JSON or missing/invalid stats → `ENGINE_ERROR`.
+  - Timeout → `ENGINE_TIMEOUT`.
+  - Any other non-2xx → `ENGINE_ERROR`.
+- Finding: `finding_key = "virustotal:sha256:<hash>"`, `source { "type":
+  "virustotal", "name": "virustotal", "version": null, "rule": null }`,
+  `tags: []`, and one evidence item `{ "kind": "analysis_stats", "label":
+  "last_analysis_stats", "value": <JSON object with integer counts malicious,
+  suspicious, undetected, harmless, timeout>, "offset": null, "truncated":
+  false }`, truncated per `LIM-006`. Titles are deterministic:
+  `"VirusTotal reports malicious detections"` (`critical`) or `"VirusTotal
+  reports suspicious detections"` (`medium`). Confidence is `high` for critical
+  and `medium` for suspicious.
+- Status: `unavailable` when disabled or the API key is missing (detail states
+  which environment variable is missing, never its value); `ready` when
+  configured (not online-verified; detail says lookup happens only during
+  scan); `error` on an invalid base URL. `engines status` does not spend API
+  quota and makes no network request.
+- A completed VirusTotal lookup (HTTP 200 or 404) counts as a completed
+  detection-capable check.
+- Network: the lookup happens only when the engine is selected explicitly or
+  enabled via configuration in `auto`; it sends only the SHA-256 and API key to
+  `api_base_url`; no upload, no telemetry.
 
-Definição de **checagem com poder de detecção**: motor de assinatura com
-`status: ok` que efetivamente examinou o arquivo (YARA-X com ≥ 1 regra, ClamAV,
-lista de hashes) ou analisador específico de formato concluído (`pe`, `elf`,
-`zip`, `pdf`, `ole`, `script`). `strings` e hash isoladamente **não** contam.
+## 6. Verdict policy
 
-Precedência:
+Policy version: `POLICY_VERSION = "1"` (recorded in the report). The evaluation
+is deterministic and uses only consolidated findings + coverage + existence of
+completed detection checks.
 
-1. Existe finding com `severity: critical` → **`malicious`**.
-2. Existe finding com `severity: high` ou `medium` → **`suspicious`**.
+Definition of **check with detection power**: signature engine with
+`status: ok` that effectively examined the file (YARA-X with ≥ 1 rule, ClamAV,
+HashDB loaded with ≥ 1 hash, or a completed VirusTotal SHA-256 lookup — HTTP
+200 or 404) or completed format-specific analyzer (`pe`, `elf`, `zip`, `pdf`,
+`ole`, `script`). `strings` and hash alone **do not** count.
+
+Precedence:
+
+1. There is a finding with `severity: critical` → **`malicious`**.
+2. There is a finding with `severity: high` or `medium` → **`suspicious`**.
 3. `coverage.complete == false` → **`inconclusive`**.
-4. Existe ao menos uma checagem com poder de detecção concluída → **`clean`**.
-5. Caso contrário → **`unknown`**.
+4. There is at least one completed check with detection power → **`clean`**.
+5. Otherwise → **`unknown`**.
 
-Consequências:
+Consequences:
 
-- Um finding `malicious`/`suspicious` prevalece mesmo com cobertura incompleta;
-  a limitação continua visível em `coverage`.
-- `clean` exige cobertura completa **e** ao menos uma checagem de detecção.
-- YARA-X habilitado em `auto` sem regras registra `RULES_EMPTY` (limitação) e
-  não conta como checagem de detecção. Se nada mais detectável rodou, o
-  resultado é `unknown`; se outro analisador de formato rodou e a cobertura
-  ficou incompleta, o resultado é `inconclusive`.
-- Erro de compilação de uma regra é limitação (`RULES_COMPILE_ERROR`), não
-  desliga o motor para as regras válidas restantes.
-- Nenhum score numérico é calculado na v0.1.
+- A `malicious`/`suspicious` finding prevails even with incomplete coverage;
+  the limitation remains visible in `coverage`.
+- `clean` requires complete coverage **and** at least one detection check.
+- YARA-X enabled in `auto` without rules records a `skipped` check (detail
+  explains that no rules are loaded) without a limitation and does not count as
+  a detection check. If nothing else detectable ran, the result is `unknown`.
+  Explicitly selecting YARA-X without rules records `RULES_EMPTY` and makes
+  coverage incomplete.
+- A compilation error in one rule is a limitation (`RULES_COMPILE_ERROR`), not a
+  reason to disable the engine for the remaining valid rules. If no rule
+  compiles or the ruleset cannot be loaded, the engine check is `error` with
+  `RULES_COMPILE_ERROR` or `RULES_LIMIT`, and coverage is incomplete.
+- No numeric score is calculated in v0.1.
 
-Estrutura:
+Structure:
 
 ```json
 "verdict": {
@@ -295,37 +393,37 @@ Estrutura:
 }
 ```
 
-`reasons` lista no máximo os findings que determinaram o veredicto (severidade
-média+), em ordem determinística. Para `inconclusive`, `reasons` é vazio e
-`coverage.limitations` explica o motivo; para `unknown`, o mesmo, com
-`coverage` mostrando o que rodou.
+`reasons` lists at most the findings that determined the verdict (medium+
+severity), in deterministic order. For `inconclusive`, `reasons` is empty and
+`coverage.limitations` explains the reason; for `unknown`, the same, with
+`coverage` showing what ran.
 
-## 7. Lote
+## 7. Batch
 
-- Cada arquivo gera uma análise independente com seu próprio `analysis_id`.
-- O veredicto agregado é o de maior precedência entre as análises
-  (`malicious` > `suspicious` > `inconclusive` > `unknown` > `clean`).
-- `summary.coverage_complete` é `true` somente se todas as análises tiverem
-  cobertura completa.
-- Erro de E/S em um arquivo é registrado como item de erro no lote
-  (`analyses[].error`) e os demais continuam; se nenhum arquivo pôde ser
-  analisado, o comando sai com `E_IO`/`E_NOT_FOUND`.
-- O lote respeita `LIM-003` (máximo de arquivos). Excedente é recusado antes da
-  análise, com `E_POLICY_MAX_FILES` e lista do limite; não há truncamento
-  silencioso de diretório.
+- Each file generates an independent analysis with its own `analysis_id`.
+- The aggregate verdict is the one with the highest precedence among the
+  analyses (`malicious` > `suspicious` > `inconclusive` > `unknown` > `clean`).
+- `summary.coverage_complete` is `true` only if all analyses have complete
+  coverage.
+- An I/O error in one file is recorded as an error item in the batch
+  (`analyses[].error`) and the others continue; if no file could be analyzed,
+  the command exits with `E_IO`/`E_NOT_FOUND`.
+- The batch respects `LIM-003` (maximum number of files). Excess is rejected
+  before analysis, with `E_POLICY_MAX_FILES` and the limit listed; there is no
+  silent truncation of a directory.
 
-## 8. Reproducibilidade
+## 8. Reproducibility
 
-Cada análise registra:
+Each analysis records:
 
-- `tool.version` e `schema_version`;
+- `tool.version` and `schema_version`;
 - `verdict.policy_version`;
-- para cada motor: `version`, `ruleset_digest` (SHA-256 sobre a representação
-  canônica do conjunto carregado: caminho relativo ordenado + conteúdo) e
+- for each engine: `version`, `ruleset_digest` (SHA-256 over the canonical
+  representation of the loaded set: sorted relative path + content) and
   `rule_count`;
-- `sample.hashes.sha256` e tamanho;
-- os limites efetivos que afetaram a execução (`coverage.limitations`).
+- `sample.hashes.sha256` and size;
+- the effective limits that affected execution (`coverage.limitations`).
 
-Reexecutar a mesma análise com o mesmo binário, regras e configuração deve
-produzir o mesmo conjunto de findings (ignorando `analysis_id`, `created_at` e
-`duration_ms`). Um teste de integração compara dois relatórios normalizados.
+Re-running the same analysis with the same binary, rules, and configuration must
+produce the same set of findings (ignoring `analysis_id`, `created_at`, and
+`duration_ms`). An integration test compares two normalized reports.

@@ -1,155 +1,188 @@
-# NETHR — Roadmap incremental
+# NETHR — Incremental roadmap
 
-Estado em 2026-12-21: **Fase 0 (especificação) concluída como rascunho para
-aprovação**. Nenhum código foi escrito. Sem datas; cada fase termina com
-critérios verificáveis e só começa com a anterior aceita.
+Status as of 2026-12-21: **Gate G0 passed; Phase 1 implemented (acceptance
+pending Linux validation); the mandatory HashDB and VirusTotal engines from
+Phase 2 are implemented early.** Phase 0 (specification) is complete as a
+draft. No dates; each phase ends with verifiable criteria and starts only after
+the previous one is accepted.
 
-Legenda de tamanho: S (pequeno), M (médio), L (grande) — esforço relativo, não
-prazo.
+Size legend: S (small), M (medium), L (large) — relative effort, not a deadline.
 
-## Fase 0 — Auditoria, pesquisa e especificação · S · concluída (rascunho)
+## Phase 0 — Audit, research, and specification · S · completed (draft)
 
-Entregas:
+Deliverables:
 
-- `docs/RESEARCH.md` (auditoria + referências + validação de metadados).
-- `specs/001..007` (escopo, pipeline/veredicto, CLI, motores/regras,
-  persistência/relatórios, MCP, segurança/limites).
+- `docs/RESEARCH.md` (audit + references + metadata validation).
+- `specs/001..007` (scope, pipeline/verdict, CLI, engines/rules,
+  persistence/reports, MCP, security/limits).
 - `ADR/0001..0011`, `ARCHITECTURE.md`, `TECH_STACK.md`, `ROADMAP.md`,
   `TESTING.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `README.md`,
   `AGENTS.md`.
 
-Critério de saída: revisão/aprovação de Zyon nas decisões abertas (licença,
-retenção) e nas specs. Nenhuma linha de código de produção.
+Exit criterion: review/approval by Zyon of the open decisions (license,
+retention) and the specs. No production code line.
 
-## Gate G0 — Spike de compilação da stack · S
+## Gate G0 — Stack compilation spike · S · completed
 
-Objetivo: provar que a stack resolve, compila e roda no Windows com o
-toolchain atual antes de projetar módulos em cima dela.
+Goal: prove the stack resolves, compiles, and runs on Windows with the current
+toolchain before designing modules on top of it.
 
-Tarefas:
+Results (2026-12-21): `cargo build --release` passed in 308.6 s with 391
+packages in `Cargo.lock`; `cargo test --test gate_g0 --locked` passed 2 tests
+(YARA-X compiled and matched a rule; bundled SQLite opened, created, inserted,
+and queried in memory); neither `protoc` nor `clang` was required. Recorded in
+`docs/RESEARCH.md` §7 and `TECH_STACK.md` §8.
 
-1. `cargo init --name nethr` com edição 2024, `rust-version = "1.95"`,
+Tasks:
+
+1. `cargo init --name nethr` with edition 2024, `rust-version = "1.95"`,
    `#![forbid(unsafe_code)]`.
-2. Adicionar somente as dependências da Fase 1 de `TECH_STACK.md`.
-3. Compilar esqueleto mínimo (vazio de lógica) com `yara-x`, `rusqlite`
-   bundled, `goblin`, `clap`; rodar um teste que compila uma regra YARA
-   trivial e casa um byte; abrir/fechar SQLite em memória.
-4. Medir tempo/tamanho de build e confirmar que `protoc`/`clang` não são
-   necessários.
-5. Registrar os resultados reais em `docs/RESEARCH.md` (seção de validação de
-   build) e atualizar `TECH_STACK.md`.
+2. Add only the Phase 1 dependencies from `TECH_STACK.md`.
+3. Compile a minimal skeleton (no logic) with `yara-x`, bundled `rusqlite`,
+   `goblin`, `clap`; run a test that compiles a trivial YARA rule and matches
+   one byte; open/close an in-memory SQLite database.
+4. Measure build time/size and confirm `protoc`/`clang` are not needed.
+5. Record the real results in `docs/RESEARCH.md` (build validation section) and
+   update `TECH_STACK.md`.
 
-Critério de saída: `cargo build --release --locked` e teste mínimo passam;
-tempo/tamanho registrados; problemas de feature/versão resolvidos ou
-documentados com ADR. Se `yara-x` ou `rusqlite` inviabilizarem o build,
-reavaliar ADR-0003/0006 antes de prosseguir.
+Exit criterion: `cargo build --release --locked` and the minimal test pass;
+time/size recorded; feature/version issues resolved or documented with an ADR.
+If `yara-x` or `rusqlite` make the build unfeasible, re-evaluate ADR-0003/0006
+before proceeding.
 
-## Fase 1 — Núcleo estático v0.1 · L
+## Phase 1 — Static core v0.1 · L · implemented (acceptance pending)
 
-Entregas funcionais (FR-001..FR-013, CLI §3.1–3.5):
+Functional deliverables (FR-001..FR-013, CLI §3.1–3.5):
 
-1. `domain` + `config` + `security` (limites, paths, sanitização).
-2. Identificação por conteúdo, hashes em streaming, strings, PE/ELF (goblin).
-3. Motor YARA-X com carga de regras locais, digest e timeout.
-4. Política de veredicto v1 + cobertura/limitações.
-5. SQLite: schema v1, migração, gravação transacional, snapshot + índices.
-6. Renderizadores JSON, Markdown e texto.
+1. `domain` + `config` + `security` (limits, paths, sanitization).
+2. Content identification, streaming hashes, strings, PE/ELF (goblin).
+3. YARA-X engine with local rule loading, digest, and timeout.
+4. Verdict policy v1 + coverage/limitations.
+5. SQLite: schema v1, migration, transactional write, snapshot + indexes.
+6. JSON, Markdown, and text renderers.
 7. CLI: `scan`/`analyze`, `hash`, `history`, `report`, `engines status`;
-   exit codes; erros estruturados; `--output` atômico.
-8. Testes unitários/integração/segurança da `TESTING.md` aplicáveis à fase.
+   exit codes; structured errors; atomic `--output`.
+8. Unit/integration/security tests from `TESTING.md` applicable to the phase.
 
-Fora da Fase 1: ClamAV, ZIP, scripts, HTML, `rules update`, MCP.
+Outside Phase 1: ClamAV, ZIP, scripts, HTML, `rules update`, MCP. HashDB and
+VirusTotal belong to Phase 2 but were delivered in the same build (see
+Phase 2).
 
-Critério de saída: todos os itens de `specs/001` §11, com comandos e
-resultados reais registrados no relatório da fase (não apenas "compila").
-Atualizar README (estado real + comandos), `ARCHITECTURE` (se mudar),
-`TECH_STACK`, `CHANGELOG`.
+Exit criterion: all items in `specs/001` §11, with commands and real results
+recorded in the phase report (not just "it compiles"). Update README (actual
+status + commands), `ARCHITECTURE` (if it changes), `TECH_STACK`, `CHANGELOG`.
 
-## Fase 2 — Motores externos, regras e arquivos compactados · M
+Results (2026-12-21, Windows x86_64, Rust 1.98.0): all eight deliverables
+above are implemented. `cargo fmt --all -- --check`, `cargo clippy --workspace
+--all-targets --locked -- -D warnings`, `cargo test --workspace --locked`
+(104 passed: 44 unit, 60 integration), and `cargo build --release --locked`
+exit 0; see `TESTING.md` §9. Still open before the phase is accepted:
 
-Entregas:
+- Linux build and tests (`specs/001` §11 item 1) have not been run.
+- The end-to-end EICAR match (§11 item 3) could not run on this host because
+  Windows Defender blocks the test file; the EICAR rule compiles and a benign
+  fallback rule exercises the same match path.
+- `cargo audit` / `cargo deny` have not been run.
 
-1. Motor ClamAV (clamd INSTREAM + clamscan stdin), status e timeout; testes
-   com servidor fake e teste Docker opcional com EICAR.
-2. Motor `hashlist` offline com validação de formato.
-3. Analisador ZIP somente leitura com guardas `LIM-009`; sem extração.
-4. Heurísticas de scripts (PowerShell/JS/shell) conservadoras e testadas.
-5. Relatório HTML autocontido com CSP e escaping.
-6. `rules update` local (DIR) e remoto (HTTPS + SHA-256 + ZIP seguro),
-   instalação versionada/atômica, retenção de 3 conjuntos, `rule_sets`.
-7. Extração de indicadores (URL/IP/caminhos) com limites e testes.
-8. Atualizar spec 003 se `rules update`/formatos exigirem ajustes (antes de
-   codar).
+## Phase 2 — External engines, rules, and compressed files · M · partially delivered
 
-Critério de saída: FR-014..FR-018; EICAR detectado por YARA-X e ClamAV;
-nenhuma extração para disco; testes de path traversal/zip bomb/checksum
-inválido/atomicidade passam; HTML passa nos testes de injeção; status dos
-motores correto com ClamAV ausente/presente/em erro.
+Deliverables (items 2, 3, and 8 are implemented and tested; the rest are
+planned):
 
-## Fase 3 — Integração MCP · M
+1. ClamAV engine (clamd INSTREAM + clamscan stdin), status and timeout; tests
+   with a fake server and optional Docker test with EICAR.
+2. **Done.** Mandatory local offline `hashdb` engine: format validation,
+   digest, `LIM-013` fixed limits, `HASHDB_LIMIT`, status, and tests
+   (`tests/engines_hashdb.rs` and unit tests).
+3. **Done.** Mandatory VirusTotal engine: opt-in SHA-256-only lookup,
+   environment-only API key, status without network, and local fake HTTP
+   server tests (no real network, no real API key;
+   `tests/engines_virustotal.rs`).
+4. Read-only ZIP analyzer with `LIM-009` guards; no extraction.
+5. Conservative, tested script heuristics (PowerShell/JS/shell).
+6. Self-contained HTML report with CSP and escaping.
+7. `rules update` local (DIR) and remote (HTTPS + SHA-256 + safe ZIP),
+   versioned/atomic installation, retention of 3 sets, `rule_sets`.
+8. **Done.** Indicator extraction (URL/IPv4/Windows and Unix paths) with
+   limits and tests.
+9. Update spec 003 if `rules update`/formats require adjustments (before
+   coding).
 
-Entregas:
+Exit criterion: FR-014..FR-018 and FR-023; EICAR detected by YARA-X and
+ClamAV; HashDB match and `HASHDB_LIMIT` tests pass; VirusTotal fake-server
+tests cover 200 malicious/suspicious/clean, 404, 401, 429, malformed JSON,
+timeout, missing key, disabled, and key non-disclosure; no upload; no
+extraction to disk; path traversal/zip bomb/invalid checksum/atomicity tests
+pass; HTML passes injection tests; engine status correct with ClamAV absent,
+present, or erroring, and HashDB/VirusTotal status correct.
 
-1. `nethr mcp serve` via `rmcp`/stdio, com `--allow-root` obrigatório.
-2. Ferramentas `nethr_scan`, `nethr_hash`, `nethr_get_analysis`,
+## Phase 3 — MCP integration · M
+
+Deliverables:
+
+1. `nethr mcp serve` via `rmcp`/stdio, with mandatory `--allow-root`.
+2. Tools `nethr_scan`, `nethr_hash`, `nethr_get_analysis`,
    `nethr_list_analyses`, `nethr_report`, `nethr_engines_status`;
-   `nethr_rules_update` somente com `--allow-mutations`.
-3. Envelope estruturado + `content` JSON + `isError` + `_meta` de conteúdo
-   não confiável; paginação de findings; limite de relatório.
-4. Política de caminhos no MCP (canonicalização, roots, ADS, device paths,
-   symlinks), serialização de varreduras.
-5. Testes de contrato com cliente MCP real (subprocesso), incluindo stdout
-   limpo, erros, desligamento e concorrência.
-6. `AGENTS.md` atualizado com o uso real das ferramentas.
+   `nethr_rules_update` only with `--allow-mutations`.
+3. Structured envelope + `content` JSON + `isError` + untrusted-content `_meta`;
+   findings pagination; report limit.
+4. Path policy in MCP (canonicalization, roots, ADS, device paths, symlinks),
+   scan serialization.
+5. Contract tests with a real MCP client (subprocess), including clean stdout,
+   errors, shutdown, and concurrency.
+6. `AGENTS.md` updated with actual tool usage.
 
-Critério de saída: FR-019/FR-020; todos os testes de contrato da spec 006;
-`nethr mcp serve` funciona com um cliente MCP real (ex.: o cliente daqui) num
-root de fixtures; nenhum caminho fora do root é lido.
+Exit criterion: FR-019/FR-020; all contract tests from spec 006;
+`nethr mcp serve` works with a real MCP client (e.g., the client here) in a
+fixtures root; no path outside the root is read.
 
-Fora da Fase 3: HTTP/Streamable HTTP (ADR próprio depois, com loopback,
-token, roots).
+Outside Phase 3: HTTP/Streamable HTTP (own ADR later, with loopback, token,
+roots).
 
-## Fase 4 — Documentos, análise profunda e regras remotas avançadas · L
+## Phase 4 — Documents, deep analysis, and advanced remote rules · L
 
-Entregas possíveis, cada uma com spec própria antes de codar:
+Possible deliverables, each with its own spec before coding:
 
-1. OOXML (macro), PDF (objetos ativos), OLE (streams) com limites e sem
-   abrir aplicativos.
-2. Varredura de entradas internas de ZIP (sem extração para disco).
-3. Spike LIEF: build offline, campos extras, decisão registrada em ADR;
-   adoção opcional atrás de feature.
-4. `rules update` com múltiplas origens/rollback explícito, se houver caso
-   real.
-5. Avaliação de corpus benigno/malicioso para calibrar heurísticas e
-   eventualmente (só então) discutir score.
+1. OOXML (macro), PDF (active objects), OLE (streams) with limits and without
+   opening applications.
+2. Scanning internal ZIP entries (without extraction to disk).
+3. LIEF spike: offline build, extra fields, decision recorded in an ADR;
+   optional adoption behind a feature.
+4. `rules update` with multiple origins/explicit rollback, if there is a real
+   case.
+5. Benign/malicious corpus evaluation to calibrate heuristics and eventually
+   (only then) discuss scoring.
 
-Critério de saída: definido por spec de cada entrega; nenhuma entra sem
-testes de malformidade/limites e documentação.
+Exit criterion: defined by each deliverable's spec; none enters without
+malformed-input/limit tests and documentation.
 
-## Fase 5 — Sandbox dinâmica opt-in e quarentena · XL
+## Phase 5 — Opt-in dynamic sandbox and quarantine · XL
 
-Somente com ADR + threat model dedicados e operação isolada já disponível:
+Only with a dedicated ADR + threat model and isolated operation already
+available:
 
-1. Adaptador para backend externo de sandbox (ex.: API de sandbox dedicada)
-   com rede off por padrão, snapshot limpo, timeout/kill e relatório
-   separando estático/dinâmico.
-2. Quarentena explícita: cópia com permissões restritas, nome por SHA-256,
-   metadados de origem, restauração explícita.
-3. Testes de falha: backend fora do ar, timeout, vazamento de processo,
-   tentativa de caminho inválido.
+1. Adapter for an external sandbox backend (e.g., dedicated sandbox API) with
+   network off by default, clean snapshot, timeout/kill, and a report
+   separating static/dynamic.
+2. Explicit quarantine: copy with restricted permissions, SHA-256 name, origin
+   metadata, explicit restore.
+3. Failure tests: backend down, timeout, process leak, invalid path attempt.
 
-Critério de saída: spec e ADR aprovados; nada disso existe como stub antes
-da fase.
+Exit criterion: spec and ADR approved; none of this exists as a stub before the
+phase.
 
-## Riscos de sequenciamento
+## Sequencing risks
 
-- **Gate G0** é bloqueante: se a compilação de `yara-x`/`rusqlite` não for
-  viável no ambiente, a stack é reavaliada antes da Fase 1.
-- **Fase 2** depende de um ClamAV instalado para o teste de integração real;
-  o teste fake cobre o protocolo, o Docker cobre o motor real quando
-  disponível. Sem ClamAV, a fase pode ser aceita com o teste real marcado
-  como pendente e documentado — nunca silenciado.
-- **MCP (Fase 3)** depende de `rmcp` e do runtime Tokio confinados ao módulo;
-  se o SDK exigir um padrão diferente, ajustar spec 006 antes do código.
-- **Escopo**: qualquer item fora destas fases exige conversa explícita e
-  atualização do roadmap/spec.
+- **Gate G0** passed on 2026-12-21 (see `docs/RESEARCH.md` §7); the stack is
+  no longer blocking. If a later dependency change makes `yara-x`/`rusqlite`
+  infeasible, the stack is re-evaluated before further work.
+- **Phase 2** depends on an installed ClamAV for the real integration test; the
+  fake test covers the protocol, and Docker covers the real engine when
+  available. Without ClamAV, the phase can be accepted with the real test marked
+  as pending and documented — never silently omitted. VirusTotal tests use a
+  local fake HTTP server and do not depend on the real service or a real API
+  key.
+- **MCP (Phase 3)** depends on `rmcp` and the Tokio runtime confined to the
+  module; if the SDK requires a different pattern, adjust spec 006 before code.
+- **Scope**: any item outside these phases requires explicit discussion and an
+  update to the roadmap/spec.

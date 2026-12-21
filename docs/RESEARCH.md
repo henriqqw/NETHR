@@ -1,149 +1,144 @@
-# NETHR — Auditoria de ambiente e pesquisa de referências
+# NETHR — Environment audit and reference research
 
-Data: 2026-12-21 · Fase: 0 (especificação) · Autor: NETHR engineering
+Date: 2026-12-21 · Phase: 0 (specification) · Author: NETHR engineering
 
-Este documento registra o que foi verificado antes de escrever qualquer
-linha de código, para que as decisões das specs e ADRs sejam rastreáveis.
+This document records what was verified before writing any line of code, so
+that the spec and ADR decisions are traceable.
 
-## 1. Auditoria do workspace e do ambiente
+## 1. Workspace and environment audit
 
-| Item | Resultado |
+| Item | Result |
 |---|---|
-| Diretório de trabalho | `D:\dev\ScannerCLI` |
-| Conteúdo inicial | vazio (sem arquivos, sem `.git`) |
-| Git | não inicializado; repositório local ainda não existe |
-| Rust | 1.98.0 (`rustc`, `cargo`), toolchain `stable-x86_64-pc-windows-msvc`; rustup em `C:\Users\caosdev\.rustup`; binários em `C:\Users\caosdev\.cargo\bin`, ausente do PATH padrão de shells novos |
-| MSVC | VS Community 2022, Build Tools 2022 e 2026 instalados; `cl.exe` 14.44 localizado; `vswhere` confirma instalação completa |
-| CMake | presente (`C:\Program Files\CMake\bin\cmake.exe`); não exigido pela v0.1 |
-| Docker / WSL2 | Docker Desktop e WSL com Ubuntu disponíveis; úteis para teste real do ClamAV |
-| Node / Git | presentes |
-| Ausentes | `clang`, `protoc`, `python`, `clamscan`, `yara`, `yara-x` |
-| Ferramentas Rust instaladas | toolchain estável + alvos Android; `cargo-clippy.exe`, `cargo-fmt.exe`, `rust-analyzer.exe` presentes em `C:\Users\caosdev\.cargo\bin`; `rustup component list` não foi executado (apenas `rustup show`/`toolchain list`) |
-| Acesso à web | `web_search` indisponível (sem chave de API no ambiente). Pesquisa feita por `web_fetch` direto em READMEs/API do GitHub, documentação oficial e metadados do crates.io via `cargo search`/`cargo info`; inspeção do código-fonte de crates baixados pelo Cargo (`yara-x`, `lief`, `lief-ffi`, `lief-build`) |
+| Working directory | `D:\dev\ScannerCLI` |
+| Initial contents | empty (no files, no `.git`) |
+| Git | not initialized; the local repository does not exist yet |
+| Rust | 1.98.0 (`rustc`, `cargo`), toolchain `stable-x86_64-pc-windows-msvc`; rustup in `C:\Users\caosdev\.rustup`; binaries in `C:\Users\caosdev\.cargo\bin`, absent from the default PATH of new shells |
+| MSVC | VS Community 2022, Build Tools 2022 and 2026 installed; `cl.exe` 14.44 located; `vswhere` confirms a complete installation |
+| CMake | present (`C:\Program Files\CMake\bin\cmake.exe`); not required by v0.1 |
+| Docker / WSL2 | Docker Desktop and WSL with Ubuntu available; useful for real ClamAV testing |
+| Node / Git | present |
+| Absent | `clang`, `protoc`, `python`, `clamscan`, `yara`, `yara-x` |
+| Installed Rust tools | stable toolchain + Android targets; `cargo-clippy.exe`, `cargo-fmt.exe`, `rust-analyzer.exe` present in `C:\Users\caosdev\.cargo\bin`; `rustup component list` was not run (only `rustup show`/`toolchain list`) |
+| Web access | `web_search` unavailable (no API key in the environment). Research done via `web_fetch` directly on GitHub READMEs/API, official documentation, and crates.io metadata via `cargo search`/`cargo info`; inspection of the source code of crates downloaded by Cargo (`yara-x`, `lief`, `lief-ffi`, `lief-build`) |
 
-Consequência prática: o Gate G0 (spike de compilação) é obrigatório porque a
-validação feita aqui foi de **metadados**, não de build.
+Practical consequence: Gate G0 (compilation spike) is mandatory because the
+validation done here was of **metadata**, not of the build.
 
-## 2. Método
+## 2. Method
 
-1. Ler o README/documentação principal de cada projeto de referência e
-   resumir arquitetura, forças e limitações (análise em nível de
-   documentação; não houve code review completo de cada projeto).
-2. Consultar o crates.io para cada dependência candidata: versão atual,
-   licença, MSRV, features.
-3. Inspecionar `Cargo.toml`/`build.rs` dos crates baixados pelo Cargo quando
-   havia risco de build nativo ou download em tempo de build.
-4. Derivar decisões em `specs/` e `ADR/` e registrar o que ficou de fora.
+1. Read the README/main documentation of each reference project and summarize
+   architecture, strengths, and limitations (documentation-level analysis; there
+   was no full code review of each project).
+2. Query crates.io for each candidate dependency: current version, license,
+   MSRV, features.
+3. Inspect `Cargo.toml`/`build.rs` of crates downloaded by Cargo when there was
+   a risk of native build or download at build time.
+4. Derive decisions in `specs/` and `ADR/` and record what was left out.
 
-## 3. Projetos de referência
+## 3. Reference projects
 
 ### 3.1 MatrixChill/cybersafe-assistant
 
-- **O que é:** assistente desktop de análise/diagnóstico de arquivos
-  (Electron/TypeScript), com motor nativo C++, ClamAV, YARA e HashDB,
-  persistência SQLite; release Windows sem assinatura e documentação própria
-  de arquitetura/limitações.
-- **Aproveitado:** diagnóstico de motores como cidadão de primeira classe;
-  combinação ClamAV + YARA + hash DB; histórico local; documentação explícita
-  de limitações e validação pendente.
-- **Não copiado:** GUI Electron, superfície C++ nativa e empacotamento com
-  instalador sem assinatura (risco de distribuição). O NETHR é CLI-first e
-  Rust.
+- **What it is:** desktop file analysis/diagnostics assistant
+  (Electron/TypeScript), with a native C++ engine, ClamAV, YARA, and HashDB,
+  SQLite persistence; unsigned Windows release and its own documentation of
+  architecture/limitations.
+- **Adopted:** engine diagnostics as a first-class citizen; ClamAV + YARA +
+  hash DB combination; local history; explicit documentation of limitations and
+  pending validation.
+- **Not copied:** Electron GUI, native C++ surface, and installer packaging
+  without signing (distribution risk). NETHR is CLI-first and Rust.
 
 ### 3.2 ThreatFlux/file-scanner
 
-- **O que é:** analisador estático Rust com CLI, biblioteca e servidor MCP
-  (stdio + HTTP), YARA-X, goblin, relatórios JSON/YAML, análise de PE/ELF/
-  Mach-O, strings, entropia, documentos, scripts, arquivos compactados e
-  pacotes.
-- **Aproveitado:** núcleo compartilhado entre CLI e MCP; respostas limitadas
-  e paginadas; `--allow-root` e token para HTTP; JSON como saída principal;
-  separação clara entre o que roda por padrão e o que é opt-in; aviso de
-  supply chain do YARA-X (patch de Wasmtime em builds de origem).
-- **Não copiado:** amplitude de 17 ferramentas MCP, disassembly, análise de
-  pacotes npm/Python e tabela offline de vulnerabilidades (fora do escopo da
-  v0.1). O NETHR adiciona modelo de cobertura/veredicto e ClamAV externo.
+- **What it is:** Rust static analyzer with CLI, library, and MCP server
+  (stdio + HTTP), YARA-X, goblin, JSON/YAML reports, PE/ELF/Mach-O analysis,
+  strings, entropy, documents, scripts, compressed files, and packages.
+- **Adopted:** shared core between CLI and MCP; bounded and paginated responses;
+  `--allow-root` and token for HTTP; JSON as primary output; clear separation
+  between what runs by default and what is opt-in; YARA-X supply-chain warning
+  (Wasmtime patch in source builds).
+- **Not copied:** breadth of 17 MCP tools, disassembly, npm/Python package
+  analysis, and offline vulnerability table (out of scope for v0.1). NETHR adds
+  a coverage/verdict model and external ClamAV.
 
 ### 3.3 openprx/prx-sd
 
-- **O que é:** antivírus Rust com proteção em tempo real, quarentena
-  criptografada, remediação, motor de regras (hash, YARA-X, heurística, ML),
-  gui Tauri, plugins WASM, atualização de assinaturas e monitoramento de
-  memória/rede.
-- **Aproveitado:** pipeline em camadas com agregação de veredicto;
-  atualização de assinaturas com verificação; separação de motores; ideia de
-  status/estatísticas de assinaturas.
-- **Não copiado:** monitoramento em tempo real, remediação, ML, DNS proxy,
-  GUI, quarentena e atualização automática. Escopo grande demais para a
-  v0.1 e com risco operacional alto.
+- **What it is:** Rust antivirus with real-time protection, encrypted
+  quarantine, remediation, rule engine (hash, YARA-X, heuristic, ML), Tauri GUI,
+  WASM plugins, signature updates, and memory/network monitoring.
+- **Adopted:** layered pipeline with verdict aggregation; signature updates with
+  verification; engine separation; idea of signature status/statistics.
+- **Not copied:** real-time monitoring, remediation, ML, DNS proxy, GUI,
+  quarantine, and automatic updates. Scope too large for v0.1 and with high
+  operational risk.
 
 ### 3.4 rfxn/linux-malware-detect (LMD)
 
-- **O que é:** scanner de malware em shell para Linux, com hashes MD5/SHA-256,
-  assinaturas HEX/compostas, YARA nativo ou via ClamAV, integração ClamAV
-  (clamd/clamscan/remoto com ordem de preferência), quarentena com permissão
-  `000`, limpeza/restauração, monitoramento inotify, alertas e relatórios
-  JSON (schema v1.2, `{schema_version, scanner, host, reports[]}`).
-- **Aproveitado:** ordem de preferência de motores e fallback gracioso;
-  validação de regras antes de publicar; JSON versionado; exit codes claros
-  (0 sem achados, 1 erro, 2 achados); filosofia de quarentena (armazenar sem
-  permissão de execução, metadados para restauração).
-- **Não copiado:** implementação em shell, limpeza automática de malware,
-  alertas/cron e monitoramento em tempo real. O exit code de "achado" virou
-  `--fail-on` explícito (ADR-0007).
+- **What it is:** shell malware scanner for Linux, with MD5/SHA-256 hashes,
+  HEX/composite signatures, native YARA or via ClamAV, ClamAV integration
+  (clamd/clamscan/remote with preference order), quarantine with `000`
+  permissions, cleanup/restore, inotify monitoring, alerts, and JSON reports
+  (schema v1.2, `{schema_version, scanner, host, reports[]}`).
+- **Adopted:** engine preference order and graceful fallback; rule validation
+  before publishing; versioned JSON; clear exit codes (0 no findings, 1 error,
+  2 findings); quarantine philosophy (store without execute permission, metadata
+  for restore).
+- **Not copied:** shell implementation, automatic malware cleanup, alerts/cron,
+  and real-time monitoring. The "finding" exit code became an explicit
+  `--fail-on` (ADR-0007).
 
 ### 3.5 ctxis/CAPE (CAPEv2)
 
-- **O que é:** sandbox de malware derivada do Cuckoo, com debugger próprio,
-  ganchos de API, pacotes comportamentais, extração de config/payload e
-  assinaturas YARA que disparam pacotes adicionais.
-- **Aproveitado:** pipeline modular de análise, separação entre relatório
-  estático e dinâmico, YARA como gatilho de análise aprofundada, importância
-  de documentar o que cada pacote extrai.
-- **Não copiado:** execução dinâmica, debugger, ganchos de API e gestão de
-  VMs. Fase 5, via backend externo, somente com threat model próprio.
+- **What it is:** malware sandbox derived from Cuckoo, with its own debugger,
+  API hooks, behavioral packages, config/payload extraction, and YARA signatures
+  that trigger additional packages.
+- **Adopted:** modular analysis pipeline, separation between static and dynamic
+  reports, YARA as a trigger for deeper analysis, and the importance of
+  documenting what each package extracts.
+- **Not copied:** dynamic execution, debugger, API hooks, and VM management.
+  Phase 5, via an external backend, only with its own threat model.
 
 ### 3.6 ogshrug/YEMU
 
-- **O que é:** sandbox local (Linux/Windows) com QEMU/libvirt, snapshot
-  limpo, rede falsa/isolada, coleta de comportamento, Volatility, Suricata,
-  Sigma, capa, scoring 0–100, calibração com corpus, export STIX/MISP e
-  relatórios; parsers rodam em processo restrito no host; threat model
-  documentado.
-- **Aproveitado:** tratar saída de guest/amostra como hostil; limites e
-  status explícitos (`completed`, `failed`, `timeout`, `interrupted`);
-  "ausência de dados" é diferente de "limpo"; calibração só com corpus;
-  parser hostil em processo isolado; regras de atualização com pin,
-  checksum e troca atômica; HTML autocontido com CSP.
-- **Não copiado:** orquestração de VMs, fake internet, dump de memória,
-  scoring numérico sem corpus próprio, rede real. A v0.1 não executa nada.
+- **What it is:** local sandbox (Linux/Windows) with QEMU/libvirt, clean
+  snapshot, fake/isolated network, behavior collection, Volatility, Suricata,
+  Sigma, capa, 0–100 scoring, corpus calibration, STIX/MISP export, and reports;
+  parsers run in a restricted process on the host; documented threat model.
+- **Adopted:** treat guest/sample output as hostile; explicit limits and status
+  (`completed`, `failed`, `timeout`, `interrupted`); "absence of data" is
+  different from "clean"; calibration only with a corpus; hostile parser in an
+  isolated process; update rules with pin, checksum, and atomic swap;
+  self-contained HTML with CSP.
+- **Not copied:** VM orchestration, fake internet, memory dump, numeric scoring
+  without its own corpus, real network. v0.1 executes nothing.
 
 ### 3.7 cooknoah/maat
 
-- **O que é:** CLI Python de triagem estática de Office, PE e PDF, com YARA
-  opcional, consulta de hash no VirusTotal, score 0–10 e relatório HTML
-  autocontido; fixtures sintéticas geradas em runtime.
-- **Aproveitado:** análise por formato com relatório simples e legível;
-  relatório HTML autocontido; fixtures sintéticas em vez de malware real;
-  degradação explícita quando uma dependência opcional falta.
-- **Não copiado:** consulta VirusTotal/upload, score sem calibração e
-  dependências Python. A ausência de YARA no maat vira "unavailable" no
-  relatório; no NETHR isso é modelado como cobertura.
+- **What it is:** Python static triage CLI for Office, PE, and PDF, with
+  optional YARA, VirusTotal hash lookup, 0–10 score, and self-contained HTML
+  report; synthetic fixtures generated at runtime.
+- **Adopted:** per-format analysis with a simple, readable report; self-contained
+  HTML report; synthetic fixtures instead of real malware; explicit degradation
+  when an optional dependency is missing.
+- **Not copied:** VirusTotal lookup/upload, uncalibrated scoring, and Python
+  dependencies. The absence of YARA in maat becomes "unavailable" in the report;
+  in NETHR this is modeled as coverage.
 
-## 4. Validação da stack (metadados em 2026-12-21)
+## 4. Stack validation (metadata on 2026-12-21)
 
-| Crate | Versão resolvida | MSRV | Licença | Achado relevante |
+| Crate | Resolved version | MSRV | License | Relevant finding |
 |---|---|---|---|---|
-| `yara-x` | 1.25.0 | 1.95.0 | BSD-3-Clause | Rust puro; features default incluem módulos PE/ELF/hash/zip etc.; `wasmtime` 48.0.10 é dependência não opcional em alvos não-WASM; `generate-proto-code` usa `protobuf-codegen`/`protobuf-parse` (sem `protoc`); `Scanner::set_timeout` existe em `blocks.rs` |
-| `rmcp` | 3.16.0 | 1.88 | Apache-2.0 | SDK oficial; features `server`, `transport-io`, `server-side-http`/`transport-streamable-http-server` disponíveis; default inclui `chrono`, `macros`, `server`, `skill-digest` |
-| `lief` | 1.0.0 | 1.85.0 | Apache-2.0 | Bindings oficiais; depende de `lief-ffi` → `lief-build` (usa `reqwest`), ou seja, download de artefatos no build → adiado (ADR-0005) |
-| `rusqlite` | 0.44.0 | — | MIT | `bundled` compila SQLite C; requer compilador C |
-| `goblin` | 0.10.7 | — | MIT | PE/ELF/Mach-O em Rust puro |
+| `yara-x` | 1.25.0 | 1.95.0 | BSD-3-Clause | Pure Rust; default features include PE/ELF/hash/zip modules, etc.; `wasmtime` (resolved to 48.0.12 in `Cargo.lock`) is a non-optional dependency on non-WASM targets; `generate-proto-code` uses `protobuf-codegen`/`protobuf-parse` (no `protoc`); `Scanner::set_timeout` exists in `scanner/mod.rs` |
+| `rmcp` | 3.16.0 | 1.88 | Apache-2.0 | Official SDK; `server`, `transport-io`, `server-side-http`/`transport-streamable-http-server` features available; default includes `chrono`, `macros`, `server`, `skill-digest` |
+| `lief` | 1.0.0 | 1.85.0 | Apache-2.0 | Official bindings; depends on `lief-ffi` → `lief-build` (uses `reqwest`), i.e., artifact downloads at build time → deferred (ADR-0005) |
+| `rusqlite` | 0.44.0 | — | MIT | `bundled` compiles SQLite C; requires a C compiler |
+| `goblin` | 0.10.7 | — | MIT | PE/ELF/Mach-O in pure Rust |
 | `clap` | 4.6.10 | — | MIT/Apache-2.0 | — |
 | `serde` / `serde_json` | 1.0.230 / 1.0.157 | — | MIT/Apache-2.0 | — |
-| `tokio` | 1.55.0 | — | MIT | usado só no MCP |
-| `zip` | 9.10.0 | — | MIT | Fase 2 |
-| `ureq` | 3.6.0 | — | MIT/Apache-2.0 | Fase 2 (`rules update` HTTPS) |
+| `tokio` | 1.55.0 | — | MIT | used only in MCP |
+| `zip` | 9.10.0 | — | MIT | Phase 2 |
+| `ureq` | 3.6.0 | — | MIT/Apache-2.0 | Phase 2 (`rules update` HTTPS) |
 | `schemars` | 1.2.3 | — | MIT | JSON Schema |
 | `chrono` | 0.4.46 | — | MIT/Apache-2.0 | — |
 | `uuid` | 1.29.3 | — | Apache-2.0/MIT | — |
@@ -156,35 +151,70 @@ validação feita aqui foi de **metadados**, não de build.
 | `infer` | 0.22.0 | — | MIT | — |
 | `tempfile` / `assert_cmd` / `predicates` | 3.27.0 / 2.2.2 / 3.1.4 | — | MIT/Apache-2.0 | dev |
 
-Notas de pesquisa:
+Research notes:
 
-- Busca por `nethr` no crates.io não retornou pacote existente (nome livre no
-  índice consultado); ainda assim, o foco é o binário/crate local.
-- `web_search` não estava disponível; não houve varredura ampla de blogs ou
-  comparativos. As fontes foram os próprios projetos, a documentação oficial
-  e os metadados do registro.
-- Nenhum build de dependência foi executado; ver Gate G0.
+- A search for `nethr` on crates.io returned no existing package (name free in
+  the queried index); nevertheless, the focus is the local binary/crate.
+- `web_search` was unavailable; there was no broad scan of blogs or comparisons.
+  The sources were the projects themselves, official documentation, and registry
+  metadata.
+- The metadata above was validated by the Gate G0 build spike; see §7.
 
-## 5. Riscos identificados e tratamento
+## 5. Identified risks and handling
 
-| Risco | Impacto | Tratamento |
+| Risk | Impact | Handling |
 |---|---|---|
-| `yara-x` + `wasmtime` aumentam tempo/tamanho de build e trazem avisos transitivos | build lento, exposição a CVE | lockfile, auditoria no CI, monitoramento de avisos; patch/vendor só se necessário e com ADR (precedente ThreatFlux) |
-| `lief-build` baixa artefatos nativos no build | build não reprodutível/offline, supply chain | LIEF adiado; goblin em Rust puro na v0.1 |
-| ClamAV GPL-2.0 | licenciamento | integração externa por protocolo/processo; sem link |
-| ClamAV ausente no ambiente | cobertura parcial | status `unavailable`, fallback `auto`, testes com servidor fake e Docker opcional |
-| Parsers de formatos complexos (PE/ELF/ZIP/PDF) | crash/DoS | Rust seguro, limites, testes de truncamento/malformidade, fuzz futuro |
-| `wasmtime`/`yara-x` MSRV alto (1.95) | restringe toolchain | documentado; toolchain local 1.98 |
-| Pesquisa limitada a READMEs | decisões podem ignorar detalhes de implementação | spike G0 e revisão de código dos crates/refs antes de adotar padrões específicos |
-| `rusqlite` bundled exige compilador C | build em ambientes sem MSVC | MSVC já é requisito do alvo Windows; documentado em TECH_STACK |
+| `yara-x` + `wasmtime` increase build time/size and bring transitive warnings | slow build, CVE exposure | lockfile, CI audit, advisory monitoring; patch/vendor only if necessary and with an ADR (ThreatFlux precedent) |
+| `lief-build` downloads native artifacts at build time | non-reproducible/offline build, supply chain | LIEF deferred; goblin in pure Rust in v0.1 |
+| ClamAV GPL-2.0 | licensing | external integration via protocol/process; no linking |
+| ClamAV absent in the environment | partial coverage | status `unavailable`, `auto` fallback, tests with a fake server and optional Docker |
+| Parsers for complex formats (PE/ELF/ZIP/PDF) | crash/DoS | safe Rust, limits, truncation/malformed-input tests, future fuzzing |
+| `wasmtime`/`yara-x` high MSRV (1.95) | restricts toolchain | documented; local toolchain 1.98 |
+| Research limited to READMEs | decisions may miss implementation details | G0 spike and code review of crates/refs before adopting specific patterns |
+| Bundled `rusqlite` requires a C compiler | build in environments without MSVC | MSVC is already a Windows target requirement; documented in TECH_STACK |
 
-## 6. Conclusões
+## 6. Conclusions
 
-- A stack Rust atende ao escopo com licenças permissivas, exceto ClamAV, que
-  permanece externo.
-- O desenho do ThreatFlux file-scanner (CLI+MCP compartilhando núcleo,
-  respostas limitadas, roots) é a referência mais próxima do produto; o
-  YEMU contribui mais para disciplina de limites/threat model do que para
-  execução dinâmica, que fica fora da v0.1.
-- A principal validação pendente é compilar e testar as dependências no
-  Gate G0, antes de escrever os módulos da Fase 1.
+- The Rust stack meets the scope with permissive licenses, except ClamAV, which
+  remains external.
+- The ThreatFlux file-scanner design (CLI+MCP sharing the core, bounded
+  responses, roots) is the closest reference to the product; YEMU contributes
+  more to limits/threat-model discipline than to dynamic execution, which is out
+  of scope for v0.1.
+- Gate G0 compiled the Phase 1 dependency set and ran a YARA-X rule and an
+  in-memory SQLite query successfully (see §7). The Phase 1 modules and the
+  HashDB and VirusTotal engines were then implemented and tested (see §8);
+  real ClamAV integration remains to be implemented and validated.
+
+## 7. Gate G0 build spike (2026-12-21)
+
+Executed on the local Windows 10 x86_64 machine (build 19045) with Rust 1.98.0 and MSVC Build
+Tools, on the minimal crate skeleton (`Cargo.toml`, empty library, placeholder
+binary) plus `tests/gate_g0.rs`:
+
+| Check | Command | Result |
+|---|---|---|
+| Release build of all Phase 1 dependencies | `cargo build --release` | **Passed**; exit 0; 308.6 s wall time on the first build; `Cargo.lock` created with 391 packages |
+| Gate G0 tests | `cargo test --test gate_g0 --locked` | **Passed**; 2 passed, 0 failed (YARA-X compiled a rule and matched it; bundled SQLite opened, created, inserted, and queried in memory); 158.5 s test-profile compile, 0.05 s test run |
+| No `protoc`/`clang` needed | same build | Confirmed: neither binary is installed and the build succeeded |
+| Release binary size (empty skeleton) | `target/release/nethr.exe` | 131,072 bytes (not representative of the final binary) |
+| Real ClamAV / `rmcp` / `ureq` | — | Not part of Gate G0 (`ureq` was built later with VirusTotal; see §8) |
+
+The minimal skeleton proves the stack resolves and runs on Windows. It does not
+validate the application logic, which is covered by the implementation tests of
+Phase 1.
+
+## 8. Phase 1 + HashDB + VirusTotal validation (2026-12-21)
+
+Same host and toolchain as §7, on the full implementation:
+
+| Check | Result |
+|---|---|
+| `cargo check` with `ureq` 3.6.0 added | Passed; 38.6 s |
+| `cargo build --release --locked` | Passed; exit 0; 148.8 s (incremental after Gate G0); `nethr.exe` 32,455,680 bytes; `Cargo.lock` now has 373 packages |
+| `cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed; exit 0 |
+| `cargo test --workspace --locked` | Passed; 104 passed, 0 failed (breakdown in `TESTING.md` §9) |
+
+Not covered: Linux, `cargo audit`/`cargo deny`, real ClamAV, a real
+VirusTotal request (tests use a loopback fake server), and the end-to-end
+EICAR match, which Windows Defender blocks on this host (`TESTING.md` §9).

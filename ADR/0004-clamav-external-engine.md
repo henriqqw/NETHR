@@ -1,60 +1,59 @@
-# ADR-0004 — ClamAV como motor externo via clamd/clamscan
+# ADR-0004 — ClamAV as an external engine via clamd/clamscan
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-O NETHR deve integrar o ClamAV como motor antivírus. O ClamAV é GPL-2.0;
-linkar `libclamav` contaminaria a licença do binário e exigiria toolchain C
-e bibliotecas de sistema. Além disso, o motor precisa falhar de forma
-graciosa quando o ClamAV não está instalado.
+NETHR must integrate ClamAV as an antivirus engine. ClamAV is GPL-2.0; linking
+`libclamav` would contaminate the binary's license and require a C toolchain
+and system libraries. In addition, the engine must fail gracefully when
+ClamAV is not installed.
 
-## Decisão
+## Decision
 
-- ClamAV é um motor **externo**, nunca linkado ao binário.
-- Dois mecanismos oficiais, escolhidos por configuração (`auto` tenta nesta
-  ordem):
-  1. **clamd** por TCP/unix socket, protocolo INSTREAM (mais `PING`/`VERSION`).
-  2. **clamscan** como subprocesso, com a amostra enviada por **stdin**
-     (`clamscan --no-summary -`), argumentos fixos, sem shell.
-- Implementar o cliente do protocolo dentro do NETHR (pequeno e estável) em
-  vez de adotar `clamav-client` 2.3.0. Isso permite controlar timeouts,
-  limites de resposta (4 KiB), streaming do handle da amostra e não adiciona
-  dependência. Reavaliar se o protocolo crescer (ex.: TLS, comandos extras).
-- O caminho da amostra nunca é passado como argumento para o ClamAV na
-  varredura, evitando injeção de opção e nomes iniciados por `-`.
-- `engines.clamav.enabled`/`mode` controlam a seleção; ausência do ClamAV em
-  `auto` é `unavailable`, não erro. ClamAV pedido explicitamente e ausente
-  torna a cobertura incompleta (spec 004 §2).
-- Testes: servidor fake local cobre o protocolo byte a byte; teste de
-  integração com ClamAV real via Docker é opcional, gated por variável de
-  ambiente, e nunca roda por padrão. Amostra de teste: EICAR sintético.
-- Endpoint remoto de `clamd` é permitido por configuração explícita do
-  operador; o README/SECURITY documentam que isso envia a amostra ao host
-  configurado.
+- ClamAV is an **external** engine, never linked into the binary.
+- Two official mechanisms, selected by configuration (`auto` tries in this
+  order):
+  1. **clamd** over TCP/unix socket, INSTREAM protocol (plus `PING`/`VERSION`).
+  2. **clamscan** as a subprocess, with the sample sent via **stdin**
+     (`clamscan --no-summary -`), fixed arguments, no shell.
+- Implement the protocol client inside NETHR (small and stable) instead of
+  adopting `clamav-client` 2.3.0. This allows controlling timeouts, response
+  limits (4 KiB), streaming from the sample handle, and adds no dependency.
+  Reassess if the protocol grows (e.g., TLS, extra commands).
+- The sample path is never passed as an argument to ClamAV during scanning,
+  avoiding option injection and names starting with `-`.
+- `engines.clamav.enabled`/`mode` control selection; absence of ClamAV in
+  `auto` is `unavailable`, not an error. Explicitly requested ClamAV that is
+  missing makes coverage incomplete (spec 004 §2).
+- Tests: a local fake server covers the protocol byte by byte; an integration
+  test with real ClamAV via Docker is optional, gated by an environment
+  variable, and never runs by default. Test sample: synthetic EICAR.
+- A remote `clamd` endpoint is allowed by explicit operator configuration;
+  README/SECURITY document that this sends the sample to the configured host.
 
-## Consequências
+## Consequences
 
-- Isolamento de licença e de falhas: ClamAV pode ser atualizado, ausente ou
-  reiniciado sem afetar o build do NETHR.
-- O usuário precisa instalar o ClamAV separadamente para esse motor.
-- Subprocesso (clamscan) tem custo de spawn e precisa de kill/timeout
-  confiável; `clamd` é o caminho recomendado para desempenho.
-- Sem detecção proprietária embutida; a cobertura depende das regras do
-  usuário e do ClamAV instalado.
+- License and failure isolation: ClamAV can be updated, missing, or restarted
+  without affecting the NETHR build.
+- The user must install ClamAV separately for this engine.
+- The subprocess (clamscan) has spawn cost and needs reliable kill/timeout;
+  `clamd` is the recommended path for performance.
+- No embedded proprietary detection; coverage depends on the user's rules and
+  the installed ClamAV.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Linkar `libclamav`:** GPL-2.0 e build nativo; rejeitado.
-- **Crate `clamav-client` 2.3.0:** avaliado (existe, mantido), mas adiciona
-  dependência para um protocolo pequeno e limita o controle de limites;
-  rejeitado por ora.
-- **Chamar `clamdscan`:** exigiria passar caminho/`--fd` e lidar com opções;
-  `clamscan` via stdin é mais simples e seguro. Pode ser adicionado depois.
-- **Só usar ClamAV quando já estiver em execução:** reduziria a cobertura em
-  máquinas sem daemon; o fallback por subprocesso é explícito e opcional.
+- **Link `libclamav`:** GPL-2.0 and native build; rejected.
+- **`clamav-client` 2.3.0 crate:** evaluated (exists, maintained), but adds a
+  dependency for a small protocol and provides less control over limits;
+  rejected for now.
+- **Call `clamdscan`:** would require passing a path/`--fd` and handling
+  options; `clamscan` via stdin is simpler and safer. Can be added later.
+- **Only use ClamAV when it is already running:** would reduce coverage on
+  machines without a daemon; the subprocess fallback is explicit and optional.
 
-## Referências
+## References
 
 - https://github.com/Cisco-Talos/clamav
 - `specs/004-engines-and-rules.md` §4

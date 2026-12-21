@@ -1,90 +1,92 @@
-# 003 — Contrato da CLI, saída e códigos de saída
+# 003 — CLI contract, output, and exit codes
 
-Status: rascunho para aprovação · Versão do documento: 0.1 · Data: 2026-12-21
+Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 
-Binário: `nethr`. Nome do crate: `nethr`. Idioma das mensagens, códigos e
-campos JSON: inglês (identificadores técnicos). Documentação: português.
+Binary: `nethr`. Crate name: `nethr`. Language of messages, codes, and JSON
+fields: English (technical identifiers). Documentation: English.
 
-## 1. Regras gerais
+## 1. General rules
 
-- A CLI é não interativa. Nenhum comando pede confirmação no terminal.
-- **stdout** contém exatamente um resultado por execução: um documento JSON em
-  `--format json`, ou a renderização textual/Markdown/HTML solicitada.
-- **stderr** contém diagnóstico, avisos, progresso e logs. Nunca JSON de
-  resultado.
-- Em `--format json`, até erros são emitidos como documento JSON em stdout
-  (modelo §4) e o processo sai com código diferente de zero. Nenhum texto
-  humano extra em stdout.
-- Cores e barras de progresso são desativadas automaticamente quando stdout
-  não é TTY ou quando `--format json` está ativo. `--no-color` força desligado.
-- `--format` pode aparecer em cada subcomando; o default é `text` exceto onde
-  indicado.
-- Configuração segue a precedência: flag de linha de comando > variável de
-  ambiente > arquivo de configuração > defaults (detalhes em
+- The CLI is non-interactive. No command asks for confirmation in the terminal.
+- **stdout** contains exactly one result per execution: a JSON document under
+  `--format json`, or the requested text/Markdown/HTML rendering.
+- **stderr** contains diagnostics, warnings, progress, and logs. Never result
+  JSON.
+- Under `--format json`, even errors are emitted as a JSON document on stdout
+  (model §4) and the process exits with a non-zero code. No extra human text on
+  stdout.
+- Colors and progress bars are automatically disabled when stdout is not a TTY
+  or when `--format json` is active. `--no-color` forces them off.
+- `--format` may appear on each subcommand; the default is `text` except where
+  indicated.
+- Configuration follows the precedence: command-line flag > environment
+  variable > configuration file > defaults (details in
   [007](007-security-and-limits.md) §6).
 
-## 2. Flags globais
+## 2. Global flags
 
-| Flag | Efeito |
+| Flag | Effect |
 |---|---|
-| `--config <FILE>` | usa o arquivo de configuração indicado em vez do padrão |
-| `--home <DIR>` | sobrescreve o diretório base de dados/config (`NETHR_HOME`) |
-| `--format <FORMAT>` | `json`, `text`, `markdown`, `html` conforme o comando |
-| `--no-color` | desliga cores |
-| `--quiet` | suprime avisos em stderr (erros continuam) |
-| `--verbose` | aumenta log em stderr (equivalente a `RUST_LOG=debug`) |
-| `--version` | versão do binário; com `--format json` emite `{"schema_version":"1","kind":"version","data":{...}}` |
-| `--help` | ajuda do clap |
+| `--config <FILE>` | uses the specified configuration file instead of the default |
+| `--home <DIR>` | overrides the base data/config directory (`NETHR_HOME`) |
+| `--format <FORMAT>` | `json`, `text`, `markdown`, `html` as supported by the command |
+| `--no-color` | disables colors |
+| `--quiet` | suppresses warnings on stderr (errors continue) |
+| `--verbose` | increases logging on stderr (equivalent to `RUST_LOG=debug`) |
+| `--version` | binary version; with `--format json` emits `{"schema_version":1,"kind":"version","data":{...}}` |
+| `--help` | clap help |
 
-Flags globais aceitas antes ou depois do subcomando (clap `global = true`).
+Global flags accepted before or after the subcommand (clap `global = true`).
 
-## 3. Comandos
+## 3. Commands
 
 ### 3.1 `nethr scan`
 
 ```
-nethr scan <PATH>... [OPÇÕES]
+nethr scan <PATH>... [OPTIONS]
 ```
 
-Alias: `nethr analyze` (mesmo comportamento, sem segundo caminho de código).
+Alias: `nethr analyze` (same behavior, no second code path).
 
-| Opção | Default | Descrição |
+| Option | Default | Description |
 |---|---|---|
-| `-r, --recursive` | false | desce em diretórios; sem a flag, diretório é erro `E_NOT_A_FILE` |
-| `--format <text\|json\|markdown\|html>` | `text` | formato de saída (`html` disponível a partir da Fase 2; na Fase 1 é `E_USAGE`) |
-| `-o, --output <FILE>` | stdout | grava a saída em arquivo (recusa sobrescrever sem `--force`) |
-| `--force` | false | permite sobrescrever `--output` |
-| `--engines <auto\|none\|LIST>` | `auto` | `auto`, `none`, ou lista separada por vírgula (`yara,clamav,hashlist`) |
-| `--rules-dir <DIR>` | config | diretório de regras para esta execução (pode repetir) |
-| `--no-store` | false | não persiste no SQLite; `analysis_id` ainda é gerado |
-| `--fail-on <VERDICT>` | `never` | `never`, `malicious`, `suspicious` ou `inconclusive`; ver §3.1 |
-| `--max-file-bytes <N>` | config | sobrescreve `LIM-001` |
-| `--max-files <N>` | config | sobrescreve `LIM-003` (lote) |
-| `--ignore-glob <PATTERN>` | — | exclui caminhos do lote; pode repetir |
+| `-r, --recursive` | false | descends into directories; without the flag, a directory is an `E_NOT_A_FILE` error |
+| `--format <text\|json\|markdown\|html>` | `text` | output format (`html` available from Phase 2; in Phase 1 it is `E_USAGE`) |
+| `-o, --output <FILE>` | stdout | writes output to a file (refuses to overwrite without `--force`: `E_USAGE`, exit 2) |
+| `--force` | false | allows overwriting `--output` |
+| `--engines <auto\|none\|LIST>` | `auto` | `auto`, `none`, or a comma-separated list (`yara,clamav,hashdb,virustotal`; `yara-x` may be accepted as an alias for `yara`, spec 004 §2) |
+| `--rules-dir <DIR>` | config | rules directory for this run (may repeat) |
+| `--no-store` | false | does not persist to SQLite; `analysis_id` is still generated |
+| `--fail-on <VERDICT>` | `never` | `never`, `malicious`, `suspicious`, or `inconclusive`; see §3.1 |
+| `--max-file-bytes <N>` | config | overrides `LIM-001` |
+| `--max-files <N>` | config | overrides `LIM-003` (batch) |
+| `--ignore-glob <PATTERN>` | — | excludes paths from the batch; may repeat |
 
-Semântica:
+Semantics:
 
-- Um ou mais arquivos: produz `kind: "scan_result"` com `analyses[]` (sempre
-  array, mesmo com um arquivo) e `summary`.
-- Lote com `--recursive`: erro em arquivo individual vira `analyses[].error`
-  (documento de erro embutido) e os demais seguem.
-- Um caminho inexistente em invocação de arquivo único é `E_NOT_FOUND`
-  (código 1). Em modo lote, o item vira erro embutido.
-- `--output` usa escrita atômica (temporário no mesmo diretório + rename).
-- `--no-store` sem `--output` ainda renderiza o relatório; `analysis_id` não
-  será recuperável depois.
-- `--engines auto`: usa YARA-X se houver regras, ClamAV se configurado e
-  disponível, listas de hashes se configuradas. `--engines none`: apenas
-  analisadores estáticos. Lista explícita: somente o que foi pedido; motor
-  desconhecido é erro de uso (`E_USAGE`).
-- `--fail-on`: valores válidos são `never` (default), `malicious`,
-  `suspicious` e `inconclusive`. Outros valores → `E_USAGE`. Depois da
-  análise bem-sucedida, o relatório é emitido normalmente e o exit vira `3`
-  quando o veredicto agregado pertence ao conjunto do limiar:
+- One or more files: produces `kind: "scan_result"` with `analyses[]` (always
+  an array, even with one file) and `summary`.
+- Batch with `--recursive`: an error in an individual file becomes
+  `analyses[].error` (embedded error document) and the others continue.
+- A nonexistent path in a single-file invocation is `E_NOT_FOUND` (code 1). In
+  batch mode, the item becomes an embedded error.
+- `--output` uses atomic writing (temporary file in the same directory +
+  rename).
+- `--no-store` without `--output` still renders the report; `analysis_id` will
+  not be recoverable afterward.
+- `--engines auto`: uses YARA-X if rules are present, ClamAV if configured and
+  available, HashDB if enabled and available, and VirusTotal if enabled with an
+  API key available (opt-in; only a SHA-256 lookup). `--engines none`: static
+  analyzers only. Explicit list: only what was requested; an unknown engine
+  name is `E_ENGINE_UNKNOWN` (exit 2).
+- `--fail-on`: valid values are `never` (default), `malicious`, `suspicious`,
+  and `inconclusive`. Other values → `E_USAGE`. After a successful analysis, the
+  report is emitted normally and the exit becomes `3` when the aggregate verdict
+  belongs to the threshold set:
   - `malicious` → `{malicious}`
   - `suspicious` → `{malicious, suspicious}`
   - `inconclusive` → `{malicious, suspicious, inconclusive}`
-  `clean` e `unknown` nunca disparam `--fail-on`.
+  `clean` and `unknown` never trigger `--fail-on`.
 
 ### 3.2 `nethr hash`
 
@@ -93,13 +95,13 @@ nethr hash <PATH>... [--recursive] [--algorithms sha256,sha1,md5]
              [--format text|json] [-o FILE] [--force] [--no-color]
 ```
 
-- Algoritmos: default `sha256`; aceita qualquer subconjunto não vazio dos três.
-- Streaming em chunks; respeita `LIM-001` (arquivo maior é recusado com
+- Algorithms: default `sha256`; accepts any non-empty subset of the three.
+- Streaming in chunks; respects `LIM-001` (a larger file is rejected with
   `E_POLICY_MAX_FILE_BYTES`).
-- Saída JSON: `kind: "hash_result"`, `items[]` com `input_path`, `file_name`,
-  `size_bytes`, `hashes{...}`, `error` (quando houver).
-- Diretório sem `--recursive` é `E_NOT_A_FILE`; com `--recursive`, todos os
-  arquivos regulares são hasheados em ordem determinística.
+- JSON output: `kind: "hash_result"`, `items[]` with `input_path`, `file_name`,
+  `size_bytes`, `hashes{...}`, `error` (when present).
+- A directory without `--recursive` is `E_NOT_A_FILE`; with `--recursive`, all
+  regular files are hashed in deterministic order.
 
 ### 3.3 `nethr history`
 
@@ -107,10 +109,10 @@ nethr hash <PATH>... [--recursive] [--algorithms sha256,sha1,md5]
 nethr history [--limit N] [--offset N] [--verdict V] [--format text|json]
 ```
 
-- Lista análises persistidas, mais recentes primeiro, com `id`, `created_at`,
+- Lists persisted analyses, most recent first, with `id`, `created_at`,
   `file_name`, `sha256`, `verdict`, `coverage_complete`.
-- `--limit` default 20, máximo 200; `--offset` default 0.
-- JSON: `kind: "analysis_list"` com `analyses[]`, `total`, `limit`, `offset`.
+- `--limit` default 20, maximum 200; `--offset` default 0.
+- JSON: `kind: "analysis_list"` with `analyses[]`, `total`, `limit`, `offset`.
 
 ### 3.4 `nethr report`
 
@@ -118,11 +120,11 @@ nethr history [--limit N] [--offset N] [--verdict V] [--format text|json]
 nethr report <ANALYSIS_ID> [--format markdown|html|json] [-o FILE] [--force]
 ```
 
-- Re-renderiza uma análise persistida sem reanalisar. Default `markdown`.
-  `html` a partir da Fase 2 (na Fase 1 é `E_USAGE`).
-- ID inexistente → `E_NOT_FOUND` (código 1).
-- `--format json` devolve o documento `kind: "analysis"` idêntico ao relatório
-  salvo (mesmos findings e veredicto), com `analysis_id` original.
+- Re-renders a persisted analysis without reanalyzing. Default `markdown`.
+  `html` from Phase 2 (in Phase 1 it is `E_USAGE`).
+- Nonexistent ID → `E_NOT_FOUND` (code 1).
+- `--format json` returns the `kind: "analysis"` document identical to the saved
+  report (same findings and verdict), with the original `analysis_id`.
 
 ### 3.5 `nethr engines status`
 
@@ -130,54 +132,57 @@ nethr report <ANALYSIS_ID> [--format markdown|html|json] [-o FILE] [--force]
 nethr engines status [--format text|json] [--check-clamav]
 ```
 
-- Reporta `yara-x`, `clamav`, `hashlist` (quando configurado) e versões/estado.
-- Sem `--check-clamav`, o ClamAV é reportado conforme configuração e probe
-  rápido (PING em clamd ou existência do binário); nunca trava o comando.
-- JSON: `kind: "engines_status"`, `engines[]` com `name`, `status`
+- Reports `yara-x`, `clamav`, `hashdb`, and `virustotal` and versions/state.
+  For VirusTotal, status is configuration-only and makes no network request
+  (no API quota is spent); the API key is never printed.
+- Without `--check-clamav`, ClamAV is reported according to configuration and a
+  quick probe (PING on clamd or existence of the binary); never hangs the
+  command.
+- JSON: `kind: "engines_status"`, `engines[]` with `name`, `status`
   (`ready|degraded|unavailable|error`), `version`, `detail`,
-  `ruleset_digest`, `rule_count`, `configuration` (sem segredos).
-- Código de saída 0 mesmo com motores indisponíveis (é informação).
+  `ruleset_digest`, `rule_count`, `configuration` (no secrets).
+- Exit code 0 even with unavailable engines (it is information).
 
-### 3.6 `nethr rules update` (Fase 2)
+### 3.6 `nethr rules update` (Phase 2)
 
 ```
 nethr rules update --from <DIR|URL> [--sha256 <HEX>] [--format json]
                    [--rules-dir <DIR>]
 ```
 
-- `DIR`: lê `*.yar`/`*.yara` regulares diretamente do diretório (sem
-  subdiretórios, sem symlinks), valida todos com YARA-X, calcula digest,
-  instala em conjunto versionado e atualiza o ponteiro ativo.
-- `URL`: somente `https://`; exige `--sha256`; limite de download e de
-  extração; aceita um único arquivo `.yar`/`.yara` ou bundle `.zip` com
-  caminhos relativos seguros. Sem checksum válido → `E_RULES_CHECKSUM`.
-- Qualquer erro de compilação → `E_RULES_INVALID`, conjunto anterior intacto.
-- `--rules-dir` instala em diretório alternativo (usado em testes).
-- JSON: `kind: "rules_update"` com `digest`, `rule_count`, `source`,
+- `DIR`: reads regular `*.yar`/`*.yara` directly from the directory (no
+  subdirectories, no symlinks), validates all with YARA-X, computes digest,
+  installs into a versioned set, and updates the active pointer.
+- `URL`: `https://` only; requires `--sha256`; download and extraction limits;
+  accepts a single `.yar`/`.yara` file or a `.zip` bundle with safe relative
+  paths. Without a valid checksum → `E_RULES_CHECKSUM`.
+- Any compilation error → `E_RULES_INVALID`, previous set intact.
+- `--rules-dir` installs into an alternate directory (used in tests).
+- JSON: `kind: "rules_update"` with `digest`, `rule_count`, `source`,
   `installed_at`, `previous_digest`.
 
-### 3.7 `nethr mcp` (Fase 3)
+### 3.7 `nethr mcp` (Phase 3)
 
 ```
 nethr mcp serve [--transport stdio] [--allow-root <DIR>]...
                [--allow-mutations]
 ```
 
-- `stdio` é o transporte inicial. `--allow-root` pode repetir e é obrigatório
-  para ferramentas que leem caminhos.
-- `--allow-mutations` habilita ferramentas que alteram estado (ex.:
-  `nethr_rules_update`); default desligado.
-- Nenhum log vai para stdout (stdout é o protocolo).
-- Contrato completo em [006](006-mcp-contract.md).
+- `stdio` is the initial transport. `--allow-root` may repeat and is required
+  for tools that read paths.
+- `--allow-mutations` enables tools that change state (e.g.,
+  `nethr_rules_update`); default off.
+- No log goes to stdout (stdout is the protocol).
+- Full contract in [006](006-mcp-contract.md).
 
-### 3.8 Comandos futuros (não implementar na v0.1)
+### 3.8 Future commands (do not implement in v0.1)
 
 `nethr rules status`, `nethr quarantine ...`, `nethr sandbox ...`,
-`nethr config show`. Entram apenas quando houver spec/ADR e caso real.
+`nethr config show`. They enter only when there is a spec/ADR and a real case.
 
-## 4. Modelos JSON
+## 4. JSON models
 
-Todo documento tem:
+Result documents carry `schema_version`, `kind`, and `data`:
 
 ```json
 {
@@ -187,20 +192,8 @@ Todo documento tem:
 }
 ```
 
-`kind` ∈ `scan_result`, `analysis`, `analysis_list`, `hash_result`,
-`engines_status`, `rules_update`, `report_content` (somente MCP, spec 006),
-`error`, `version`.
-
-- `scan_result.data`: `{ "analyses": [analysis | { "error": error }], "summary": { "count": 1, "verdict": "clean", "coverage_complete": true, "errors": 0 } }`.
-- `analysis` é o objeto de análise (campos das specs 002/005: `analysis_id`,
-  `created_at`, `tool`, `sample`, `verdict`, `findings`, `indicators`,
-  `coverage`). Ele aparece dentro de `scan_result.data.analyses[]` e é o
-  `data` do envelope `{ "schema_version": 1, "kind": "analysis", "data": ... }`
-  devolvido por `report --format json`.
-- `hash_result.data`: `{ "items": [ { "input_path": "...", "file_name": "...", "size_bytes": 123, "hashes": { "sha256": "..." } } ] }`.
-- `engines_status.data`: `{ "engines": [ ... ] }`.
-- `analysis_list.data`: `{ "analyses": [ ... ], "total": 10, "limit": 20, "offset": 0 }`.
-- `error`:
+The `error` document carries `schema_version`, `kind`, and top-level `error`
+(no `data`):
 
 ```json
 {
@@ -214,69 +207,83 @@ Todo documento tem:
 }
 ```
 
-Códigos de erro (lista fechada; novos exigem atualização desta spec):
+`kind` ∈ `scan_result`, `analysis`, `analysis_list`, `hash_result`,
+`engines_status`, `rules_update`, `report_content` (MCP only, spec 006),
+`error`, `version`.
 
-| Código | Significado | Exit |
+- `scan_result.data`: `{ "analyses": [analysis | { "error": error }], "summary": { "count": 1, "verdict": "clean", "coverage_complete": true, "errors": 0 } }`.
+- `analysis` is the analysis object (fields from specs 002/005: `analysis_id`,
+  `created_at`, `tool`, `sample`, `metadata`, `verdict`, `findings`,
+  `indicators`, `coverage`). It appears inside `scan_result.data.analyses[]`
+  and is the `data` of the `{ "schema_version": 1, "kind": "analysis",
+  "data": ... }` envelope returned by `report --format json`.
+- `hash_result.data`: `{ "items": [ { "input_path": "...", "file_name": "...", "size_bytes": 123, "hashes": { "sha256": "..." } } ] }`.
+- `engines_status.data`: `{ "engines": [ ... ] }`.
+- `analysis_list.data`: `{ "analyses": [ ... ], "total": 10, "limit": 20, "offset": 0 }`.
+
+Error codes (closed list; new ones require updating this spec):
+
+| Code | Meaning | Exit |
 |---|---|---|
-| `E_USAGE` | argumentos inválidos, valor de enum inválido, combinação inválida | 2 |
-| `E_CONFIG` | configuração inválida/ilegível | 1 |
-| `E_NOT_FOUND` | caminho inexistente | 1 |
-| `E_NOT_A_FILE` | caminho não é arquivo regular (ou diretório sem `--recursive`) | 1 |
-| `E_IO` | erro de leitura/escrita | 1 |
-| `E_POLICY_PATH` | caminho proibido (fora de root, symlink proibido, ADS) | 4 |
-| `E_POLICY_MAX_FILE_BYTES` | arquivo excede `LIM-001` | 4 |
-| `E_POLICY_MAX_FILES` | lote excede `LIM-003` | 4 |
-| `E_POLICY_MUTATION_DISABLED` | ferramenta/ação mutante sem permissão (MCP) | 4 |
-| `E_POLICY_OUTPUT_TOO_LARGE` | resposta excede `LIM-012` (MCP) | 4 |
-| `E_STORAGE` | falha no SQLite | 1 |
-| `E_RULES_INVALID` | regras não compilam | 1 |
-| `E_RULES_CHECKSUM` | checksum ausente/divergente | 1 |
-| `E_ENGINE_UNKNOWN` | nome de motor desconhecido em `--engines` | 2 |
-| `E_INTERNAL` | erro não classificado (bug); inclui `request_id` | 1 |
+| `E_USAGE` | invalid arguments, invalid enum value, invalid combination | 2 |
+| `E_CONFIG` | invalid/unreadable configuration | 1 |
+| `E_NOT_FOUND` | nonexistent path | 1 |
+| `E_NOT_A_FILE` | path is not a regular file (or directory without `--recursive`) | 1 |
+| `E_IO` | read/write error | 1 |
+| `E_POLICY_PATH` | forbidden path (outside root, forbidden symlink, ADS) | 4 |
+| `E_POLICY_MAX_FILE_BYTES` | file exceeds `LIM-001` | 4 |
+| `E_POLICY_MAX_FILES` | batch exceeds `LIM-003` | 4 |
+| `E_POLICY_MUTATION_DISABLED` | mutating tool/action without permission (MCP) | 4 |
+| `E_POLICY_OUTPUT_TOO_LARGE` | response exceeds `LIM-012` (MCP) | 4 |
+| `E_STORAGE` | SQLite failure | 1 |
+| `E_RULES_INVALID` | rules do not compile | 1 |
+| `E_RULES_CHECKSUM` | missing/mismatched checksum | 1 |
+| `E_ENGINE_UNKNOWN` | unknown engine name in `--engines` | 2 |
+| `E_INTERNAL` | unclassified error (bug); includes `request_id` | 1 |
 
-Exit codes do processo:
+Process exit codes:
 
-| Código | Significado |
+| Code | Meaning |
 |---|---|
-| 0 | comando concluiu e emitiu resultado |
-| 1 | erro operacional (sem relatório de análise utilizável) |
-| 2 | erro de uso (clap ou `E_USAGE`) |
-| 3 | análise concluída e veredicto atingiu `--fail-on` |
-| 4 | entrada recusada por política/limite |
+| 0 | command completed and emitted a result |
+| 1 | operational error (no usable analysis report) |
+| 2 | usage error (clap or `E_USAGE`) |
+| 3 | analysis completed and verdict reached `--fail-on` |
+| 4 | input rejected by policy/limit |
 
-Precedência: se a análise não puder ser produzida, vale 1/2/4; se produzida,
-vale 3 quando `--fail-on` dispara, senão 0. Códigos de saída de motores
-indisponíveis **não** alteram o exit code; o fato aparece em `coverage`.
+Precedence: if the analysis cannot be produced, 1/2/4 applies; if produced, 3
+applies when `--fail-on` triggers, otherwise 0. Exit codes from unavailable
+engines **do not** change the exit code; the fact appears in `coverage`.
 
-`E_INTERNAL` nunca expõe backtrace em stdout; `--verbose` pode logar backtrace
-em stderr.
+`E_INTERNAL` never exposes a backtrace on stdout; `--verbose` may log a backtrace
+on stderr.
 
-## 5. Saída humana (`--format text`)
+## 5. Human output (`--format text`)
 
-- Resumo por análise: nome, tamanho, SHA-256, formato, veredicto, cobertura
-  (completa/incompleta), número de findings.
-- Lista de findings: severidade, código, fonte, título (uma linha cada).
-- Lista de limitações quando houver.
-- No lote, resumo final agregado.
-- Todo texto derivado da amostra passa por sanitização de caracteres de
-  controle (inclui ESC/ANSI, CR, NUL) antes de ir para o terminal.
-- Sem caixas largas dependentes de largura de terminal. Sem cor em pipe.
+- Summary per analysis: name, size, SHA-256, format, verdict, coverage
+  (complete/incomplete), number of findings.
+- Findings list: severity, finding_key, source, title (one line each).
+- Limitations list when present.
+- In a batch, final aggregate summary.
+- All text derived from the sample goes through control-character sanitization
+  (including ESC/ANSI, CR, NUL) before going to the terminal.
+- No wide boxes dependent on terminal width. No color in pipes.
 
-## 6. Saída Markdown/HTML (Fase 2 para HTML)
+## 6. Markdown/HTML output (Phase 2 for HTML)
 
-- Markdown: título, cabeçalho da amostra, veredicto + `statement`, cobertura,
-  findings com evidência em bloco de código, indicadores, hashes. Escapa
-  conteúdo da amostra para não quebrar a estrutura Markdown (blocos de código
-  com fence dinâmica segura).
-- HTML: documento autocontido, sem JavaScript, `Content-Security-Policy` com
-  `default-src 'none'; style-src 'unsafe-inline'`, todo dado da amostra
-  escapado, nenhuma URL da amostra vira link clicável. Detalhes em
+- Markdown: title, sample header, verdict + `statement`, coverage, findings
+  with evidence in a code block, indicators, hashes. Escapes sample content so
+  it does not break the Markdown structure (code blocks with a safe dynamic
+  fence).
+- HTML: self-contained document, no JavaScript, `Content-Security-Policy` with
+  `default-src 'none'; style-src 'unsafe-inline'`, all sample data escaped, no
+  sample URL becomes a clickable link. Details in
   [005](005-storage-and-reports.md).
 
-## 7. Compatibilidade
+## 7. Compatibility
 
-- Flags e códigos de saída são contrato. Renomear/remover flag ou mudar
-  significado de código exige incremento de versão menor e nota no
-  `CHANGELOG.md`; mudança incompatível de JSON incrementa `schema_version`.
-- `--help` e `--version` são estáveis para automação: `--version` em JSON
-  contém `name`, `version`, `schema_version`, `commit` (se disponível).
+- Flags and exit codes are contract. Renaming/removing a flag or changing the
+  meaning of a code requires a minor version increment and a note in
+  `CHANGELOG.md`; an incompatible JSON change increments `schema_version`.
+- `--help` and `--version` are stable for automation: `--version` in JSON
+  contains `name`, `version`, `schema_version`, `commit` (if available).

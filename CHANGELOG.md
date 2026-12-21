@@ -1,26 +1,66 @@
 # Changelog
 
-Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
-O projeto não tem release ainda; a versão segue SemVer quando publicada.
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The project has no release yet; the version follows SemVer when published.
 
 ## [Unreleased]
 
 ### Added
 
-- Fase 0 (especificação): auditoria de ambiente e pesquisa de referências em
+- Phase 0 (specification): environment audit and reference research in
   `docs/RESEARCH.md`.
-- Especificações normativas em `specs/`: escopo/requisitos, pipeline e
-  veredicto, contrato CLI/JSON/exit codes, motores e regras, persistência e
-  relatórios, MCP e segurança/limites.
-- ADRs 0001–0011 (monolito modular, estático primeiro, YARA-X, ClamAV
-  externo, parsers Rust/LIEF adiado, SQLite, JSON-first, veredicto,
-  MCP/rmcp, arquivos compactados, configuração/paths).
-- Documentação de projeto: `README.md`, `ARCHITECTURE.md`, `TECH_STACK.md`,
+- Normative specifications in `specs/`: scope/requirements, pipeline and
+  verdict, CLI/JSON/exit-code contract, engines and rules, persistence and
+  reports, MCP, and security/limits.
+- ADRs 0001–0012 (modular monolith, static first, YARA-X, external ClamAV,
+  Rust parsers/deferred LIEF, SQLite, JSON-first, verdict, MCP/rmcp, compressed
+  files, configuration/paths, mandatory HashDB and VirusTotal lookup).
+- Project documentation: `README.md`, `ARCHITECTURE.md`, `TECH_STACK.md`,
   `ROADMAP.md`, `TESTING.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`.
+- English translation of all repository documentation.
+- Gate G0 results (2026-12-21): release build passed in 308.6 s with 391
+  packages in `Cargo.lock`; 2 smoke tests passed (YARA-X compile/match and
+  bundled SQLite in-memory query); no `protoc` or `clang` required.
+- Mandatory HashDB and VirusTotal scope decisions (ADR-0012): local offline
+  HashDB engine and opt-in VirusTotal SHA-256 lookup (hash only, environment
+  API key, no upload).
+- Phase 1 static analysis core (`nethr` crate, lib + bin, edition 2024, MSRV
+  1.95, `#![forbid(unsafe_code)]`):
+  - CLI commands `scan` (alias `analyze`), `hash`, `history`, `report`, and
+    `engines status`, plus `--version`; JSON envelope
+    `{ schema_version, kind, data }`, structured error envelope, exit codes
+    0/1/2/3/4, `--fail-on`, and atomic `--output` that refuses to overwrite
+    without `--force`.
+  - JSON, Markdown, and text output; `--format html` returns `E_USAGE` until
+    Phase 2.
+  - Content-based format identification (PE, ELF, ZIP, PDF, OLE, scripts,
+    text, binary), streaming SHA-256/SHA-1/MD5, bounded ASCII/UTF-16LE strings,
+    and URL/IPv4/path indicators.
+  - PE and ELF analyzers via goblin, with metadata and deterministic findings.
+  - YARA-X engine: local `.yar`/`.yara` loading, stable ruleset digest,
+    per-file compilation errors, `nethr_severity`/`nethr_confidence` metadata,
+    timeout, and `LIM-010` bounds.
+  - Verdict policy v1 with coverage and limitation codes, deterministic
+    finding ordering/deduplication, and batch aggregation.
+  - SQLite persistence (schema v1, transactional migration, report snapshot,
+    paginated/filtered history, re-rendering without re-analysis).
+  - Path policy: Windows ADS and device paths rejected, symlinks skipped in
+    recursion, ignore globs, walk-depth and file-count limits.
+- HashDB engine (`[engines.hashdb]`, disabled by default): offline SHA-256
+  lists, line-numbered `E_CONFIG` errors, `LIM-013` fixed limits with
+  `HASHDB_LIMIT`, critical `hashdb:sha256:<hash>` findings.
+- VirusTotal engine (`[engines.virustotal]`, disabled by default): `GET
+  /files/{sha256}` only, API key read from an environment variable and never
+  stored or printed, HTTPS required (loopback HTTP for tests), 256 KiB
+  response cap, no redirects; `engines status` makes no network request.
+- Test suite: 104 tests (44 unit, 60 integration) covering the CLI contract,
+  engines, and the security matrix; results in `TESTING.md` §9.
 
-### Notas
+### Notes
 
-- Nenhum código de produção, binário, teste ou release foi criado. Versões de
-  crates foram resolvidas do crates.io em 2026-12-21, mas a compilação ainda
-  não foi executada (Gate G0).
-- Licença do projeto ainda a definir (recomendação: `MIT OR Apache-2.0`).
+- No release or published binary exists. Validated on Windows only; Linux,
+  `cargo audit`/`cargo deny`, real ClamAV, and the end-to-end EICAR match
+  (blocked by Windows Defender on the development host) are not yet verified.
+- ClamAV, ZIP, script heuristics, HTML, `rules update`, and MCP are not
+  implemented yet. ClamAV is reported as `unavailable` in this build.
+- Project license still to be defined (recommendation: `MIT OR Apache-2.0`).

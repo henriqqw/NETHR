@@ -1,53 +1,53 @@
-# ADR-0005 — Parsing binário em Rust puro; LIEF adiado
+# ADR-0005 — Binary parsing in pure Rust; LIEF deferred
 
-Status: proposto · Data: 2026-12-21
+Status: proposed · Date: 2026-12-21
 
-## Contexto
+## Context
 
-A stack de referência cita LIEF para parsing de binários. O LIEF tem bindings
-oficiais Rust agora (`lief` 1.0.0, Apache-2.0, MSRV 1.85), mas depende de
-`lief-ffi` → `lief-build`, que usa `reqwest` para **baixar artefatos nativos
-LIEF durante o build**. Isso afeta builds offline, reprodutibilidade e
-cadeia de suprimentos, além de exigir biblioteca C++ compilada.
+The reference stack cites LIEF for binary parsing. LIEF now has official Rust
+bindings (`lief` 1.0.0, Apache-2.0, MSRV 1.85), but depends on
+`lief-ffi` → `lief-build`, which uses `reqwest` to **download native LIEF
+artifacts during the build**. This affects offline builds, reproducibility, and
+the supply chain, in addition to requiring a compiled C++ library.
 
-A v0.1 precisa de PE e ELF básicos: cabeçalhos, seções/segmentos, entropia,
-imports/exports, bibliotecas dinâmicas.
+v0.1 needs basic PE and ELF: headers, sections/segments, entropy,
+imports/exports, dynamic libraries.
 
-## Decisão
+## Decision
 
-- v0.1 usa o crate puro Rust **goblin 0.10.7** (MIT) para PE, ELF e Mach-O.
-  Nenhum build script próprio baixa artefatos.
-- LIEF é **adiado** para a Fase 4. Um spike avaliará:
-  - build offline (vendoring/checksum dos artefatos), tempo de build, tamanho;
-  - campos realmente necessários que o goblin não oferece (ex.: recursos PE,
-    .NET metadata, Authenticode detalhado, DEX);
-  - licença e manutenção.
-- Se adotado, LIEF entra como feature opcional, com versão fixada e origem de
-  artefatos verificada, via ADR que supersede ou emenda este; nunca substitui
-  o parser padrão sem teste de regressão.
-- `object` (0.41.1) fica como alternativa complementar para leitura unificada
-  se surgir um caso concreto; não é dependência inicial (evitar dois parsers
-  para a mesma coisa).
+- v0.1 uses the pure Rust crate **goblin 0.10.7** (MIT) for PE, ELF, and Mach-O.
+  No project build script downloads artifacts.
+- LIEF is **deferred** to Phase 4. A spike will evaluate:
+  - offline build (vendoring/checksum of artifacts), build time, size;
+  - fields actually needed that goblin does not provide (e.g., PE resources,
+    .NET metadata, detailed Authenticode, DEX);
+  - license and maintenance.
+- If adopted, LIEF enters as an optional feature, with a pinned version and
+  verified artifact origin, via an ADR that supersedes this ADR; it never
+  replaces the default parser without a regression test.
+- `object` (0.41.1) remains a complementary alternative for unified reading if
+  a concrete case arises; it is not an initial dependency (avoid two parsers
+  for the same thing).
 
-## Consequências
+## Consequences
 
-- Build reproduzível e offline depois de `cargo fetch`; sem download em
-  build script.
-- Cobertura de metadados menor que a do LIEF na v0.1; documentada nos
-  relatórios (o analisador PE informa o que extraiu).
-- Um risco de robustez de parser permanece; mitigado por Rust seguro, limites
-  e testes com entradas truncadas/malformadas.
+- Reproducible and offline build after `cargo fetch`; no download in a build
+  script.
+- Less metadata coverage than LIEF in v0.1; documented in reports (the PE
+  analyzer reports what it extracted).
+- A parser robustness risk remains; mitigated by safe Rust, limits, and tests
+  with truncated/malformed inputs.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **LIEF agora:** mais metadados, mas build com download em tempo de
-  compilação e superfície nativa C++; rejeitado para a v0.1.
-- **`pelite`:** ótimo para PE, mas não cobre ELF; adicionar dois parsers
-  específicos é mais manutenção.
-- **Escrever parser próprio:** reinventa formato complexo e aumenta risco;
-  rejeitado.
+- **LIEF now:** more metadata, but a build with download at compile time and a
+  native C++ surface; rejected for v0.1.
+- **`pelite`:** great for PE, but does not cover ELF; adding two specific
+  parsers means more maintenance.
+- **Write a custom parser:** reinvents a complex format and increases risk;
+  rejected.
 
-## Referências
+## References
 
 - https://github.com/lief-project/LIEF
 - https://crates.io/crates/lief/1.0.0

@@ -1,146 +1,153 @@
-# 006 — Servidor e ferramentas MCP
+# 006 — MCP server and tools
 
-Status: rascunho para aprovação · Versão do documento: 0.1 · Data: 2026-12-21
+Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 
-Integração de primeira classe para agentes. O agente chama ferramentas com
-contratos tipados e recebe JSON estruturado; nunca depende de interpretar
-texto livre do terminal.
+First-class integration for agents. The agent calls tools with typed contracts
+and receives structured JSON; it never depends on interpreting free-form
+terminal text.
 
-## 1. Transporte e inicialização
+## 1. Transport and startup
 
-Fase 3 implementa **somente stdio**:
+Phase 3 implements **stdio only**:
 
 ```
 nethr mcp serve --allow-root <DIR> [--allow-root <DIR>]... [--allow-mutations]
 ```
 
-- `--allow-root` é obrigatório e pode repetir. Sem root, o servidor recusa
-  iniciar (`E_USAGE`, exit 2), porque todas as ferramentas de caminho seriam
-  inúteis e inseguras.
-- `--allow-mutations` libera ferramentas que alteram estado do servidor
-  (atualmente `nethr_rules_update`). Default desligado.
-- stdout é exclusivamente o protocolo MCP. Todo log vai para stderr.
-- Servidor usa `rmcp` 3.16.0 (SDK oficial Rust, Apache-2.0) com transporte
-  `transport-io` (ver ADR-0009). Nome do servidor: `nethr`; versão: versão do
-  binário. Capacidades: `tools` apenas (sem resources/prompts na v1).
-- Encerramento: EOF em stdin ou sinal encerra o servidor de forma limpa,
-  aguardando a conclusão da chamada em andamento por até 5 s.
-- Execuções de varredura são serializadas (uma por vez) para limitar CPU,
-  disco e escritas; hash/consulta/status podem atender em paralelo respeitando
-  o `busy_timeout` do SQLite. O servidor impõe os mesmos limites `LIM-xxx` da
-  CLI (spec 007).
+- `--allow-root` is mandatory and may repeat. Without a root, the server
+  refuses to start (`E_USAGE`, exit 2), because all path tools would be useless
+  and unsafe.
+- `--allow-mutations` enables tools that change server state (currently
+  `nethr_rules_update`). Default off.
+- stdout is exclusively the MCP protocol. All logs go to stderr.
+- The server uses `rmcp` 3.16.0 (official Rust SDK, Apache-2.0) with the
+  `transport-io` transport (see ADR-0009). Server name: `nethr`; version: the
+  binary version. Capabilities: `tools` only (no resources/prompts in v1).
+- Shutdown: EOF on stdin or a signal shuts the server down cleanly, waiting
+  for the in-flight call to complete for up to 5 s.
+- Scan executions are serialized (one at a time) to limit CPU, disk, and
+  writes; hash/lookup/status may be served in parallel respecting the SQLite
+  `busy_timeout`. The server enforces the same `LIM-xxx` limits as the CLI
+  (spec 007).
 
-Transporte HTTP (Streamable HTTP) é **fora da Fase 3**; exige ADR próprio com
-bind em loopback por padrão, token Bearer obrigatório, roots obrigatórios,
-sem CORS por padrão e rate limit. Não implementar antes disso.
+HTTP transport (Streamable HTTP) is **out of Phase 3**; it requires its own ADR
+with loopback bind by default, mandatory Bearer token, mandatory roots, no CORS
+by default, and rate limiting. Do not implement before that.
 
-## 2. Política de caminhos
+## 2. Path policy
 
-- Os roots são canonicalizados no startup; precisam existir e ser diretórios.
-- Toda entrada de caminho é canonicalizada e precisa ter como prefixo um root
-  permitido (comparação por componentes, case-insensitive no Windows quando
-  aplicável). Caminho relativo é resolvido contra o root apenas se houver um
-  único root; caso contrário, é recusado (`E_POLICY_PATH`).
-- Symlink cujo alvo canônico escape do root é recusado. Varredura recursiva
-  nunca segue symlinks, mesmo dentro do root.
-- Caminhos com `..`, ADS (`arquivo:stream`) no Windows ou device paths
-  (`\\.\`, `\\?\GLOBALROOT`) são recusados com `E_POLICY_PATH` (exit lógico 4
-  no CLI; erro de ferramenta no MCP).
-- Arquivo inexistente dentro do root → `E_NOT_FOUND`; fora do root →
-  `E_POLICY_PATH` (não revelar existência de caminho fora do escopo).
+- Roots are canonicalized at startup; they must exist and be directories.
+- Every path input is canonicalized and must have an allowed root as a prefix
+  (component-wise comparison, case-insensitive on Windows when applicable). A
+  relative path is resolved against the root only if there is a single root;
+  otherwise, it is refused (`E_POLICY_PATH`).
+- A symlink whose canonical target escapes the root is refused. Recursive
+  scanning never follows symlinks, even inside the root.
+- Paths with `..`, Windows ADS (`file:stream`), or device paths
+  (`\\.\`, `\\?\GLOBALROOT`) are refused with `E_POLICY_PATH` (logical exit 4
+  in the CLI; tool error in MCP).
+- A nonexistent file inside the root → `E_NOT_FOUND`; outside the root →
+  `E_POLICY_PATH` (do not reveal the existence of an out-of-scope path).
 
-## 3. Ferramentas
+## 3. Tools
 
-Nome estável, entrada validada por JSON Schema gerado dos tipos Rust
-(`schemars`), saída estruturada. Todas as saídas usam o mesmo modelo JSON da
-CLI (com `schema_version` e `kind`), com paginação e limites explícitos.
+Stable name, input validated by JSON Schema generated from Rust types
+(`schemars`), structured output. All outputs use the same JSON model as the
+CLI (with `schema_version` and `kind`), with explicit pagination and limits.
 
-| Ferramenta | Entrada | Saída (`kind`) | Notas |
+| Tool | Input | Output (`kind`) | Notes |
 |---|---|---|---|
-| `nethr_scan` | `paths: string[]` (1–100), `recursive?: bool = false`, `engines?: "auto"\|"none"\|string[]`, `include_findings?: bool = false` | `scan_result` | Persiste análises; `include_findings=false` devolve apenas o resumo + `analysis_id` de cada arquivo |
-| `nethr_hash` | `paths: string[]` (1–100), `recursive?: bool = false`, `algorithms?: string[] = ["sha256"]` | `hash_result` | Streaming; respeita `LIM-001`/`LIM-003` |
-| `nethr_get_analysis` | `analysis_id: string`, `include_evidence?: bool = true`, `finding_offset?: int = 0`, `finding_limit?: int = 50` | `analysis` | Pagina findings (máx 200); retorna `findings_total`, `findings_offset`, `findings_limit`, `findings_truncated`; dados de amostra, veredicto e cobertura completos |
-| `nethr_list_analyses` | `limit?: int = 20`, `offset?: int = 0`, `verdict?: string` | `analysis_list` | Igual ao `history` |
-| `nethr_report` | `analysis_id: string`, `format?: "markdown"\|"html"\|"json" = "markdown"`, `finding_offset?: int = 0`, `finding_limit?: int = 50` (só para `json`) | conteúdo MCP | Para `json`, devolve o mesmo `analysis` paginado de `nethr_get_analysis`; para `markdown`/`html`, devolve item de conteúdo textual com `mimeType`; limite de resposta `LIM-012` |
-| `nethr_engines_status` | `{}` | `engines_status` | Não toca em caminhos de amostra |
-| `nethr_rules_update` | `source: "dir"\|"url"`, `path?`, `url?`, `sha256?` | `rules_update` | Só existe com `--allow-mutations`; `dir` precisa estar dentro de um root; `url` só HTTPS e exige `sha256`; origem URL sujeita à política de rede do operador |
+| `nethr_scan` | `paths: string[]` (1–100), `recursive?: bool = false`, `engines?: "auto"\|"none"\|string[]`, `include_findings?: bool = false` | `scan_result` | Persists analyses; `include_findings=false` returns only the summary + `analysis_id` for each file |
+| `nethr_hash` | `paths: string[]` (1–100), `recursive?: bool = false`, `algorithms?: string[] = ["sha256"]` | `hash_result` | Streaming; respects `LIM-001`/`LIM-003` |
+| `nethr_get_analysis` | `analysis_id: string`, `include_evidence?: bool = true`, `finding_offset?: int = 0`, `finding_limit?: int = 50` | `analysis` | Paginates findings (max 200); returns `findings_total`, `findings_offset`, `findings_limit`, `findings_truncated`; complete sample data, verdict, and coverage |
+| `nethr_list_analyses` | `limit?: int = 20`, `offset?: int = 0`, `verdict?: string` | `analysis_list` | Same as `history` |
+| `nethr_report` | `analysis_id: string`, `format?: "markdown"\|"html"\|"json" = "markdown"`, `finding_offset?: int = 0`, `finding_limit?: int = 50` (only for `json`) | MCP content | For `json`, returns the same paginated `analysis` as `nethr_get_analysis`; for `markdown`/`html`, returns a text content item with `mimeType`; response limit `LIM-012` |
+| `nethr_engines_status` | `{}` | `engines_status` | Does not touch sample paths |
+| `nethr_rules_update` | `source: "dir"\|"url"`, `path?`, `url?`, `sha256?` | `rules_update` | Exists only with `--allow-mutations`; `dir` must be inside a root; `url` only HTTPS and requires `sha256`; URL source subject to the operator's network policy |
 
-Regras:
+Rules:
 
-- `paths` podem ser absolutos dentro de um root ou relativos (se houver um
-  único root). Caminhos fora do root nunca são aceitos.
-- `nethr_scan` sempre persiste a análise (não há `no_store` no MCP). A
-  configuração e as regras são as do servidor; não se passa `--rules-dir`
-  arbitrário por ferramenta.
-- `nethr_scan` com `recursive` respeita `LIM-003` e recusa o lote inteiro se
-  exceder o limite (`E_POLICY_MAX_FILES`), em vez de truncar silenciosamente.
-- `nethr_rules_update` via URL é a única ferramenta com acesso à rede, e
-  somente quando explicitamente habilitada. Sem `--allow-mutations`, a
-  ferramenta não é listada; se invocada por nome, retorna erro
-  `E_POLICY_MUTATION_DISABLED` (spec 003 §4).
-- Ferramentas que leem o banco não exigem root; as que recebem caminhos, sim.
+- `paths` may be absolute inside a root or relative (if there is a single
+  root). Paths outside the root are never accepted.
+- `nethr_scan` always persists the analysis (there is no `no_store` in MCP).
+  Configuration and rules are the server's; no arbitrary `--rules-dir` is
+  passed per tool.
+- `nethr_scan` with `recursive` respects `LIM-003` and refuses the entire batch
+  if it exceeds the limit (`E_POLICY_MAX_FILES`), instead of silently
+  truncating.
+- `nethr_scan` may perform the opt-in VirusTotal SHA-256 lookup when the
+  `virustotal` engine is selected explicitly or enabled in configuration
+  (`auto`); only the SHA-256 and API key leave the machine (spec 007 §5).
+  `nethr_rules_update` via URL is the only tool that downloads content, and
+  only when explicitly enabled; `nethr_engines_status` makes no VirusTotal
+  network request. Without `--allow-mutations`, the tool is not listed; if
+  invoked by name, it returns error `E_POLICY_MUTATION_DISABLED` (spec 003
+  §4).
+- Tools that read the database do not require a root; those that receive paths
+  do.
 
-## 4. Formato do resultado
+## 4. Result format
 
-Cada chamada retorna `CallToolResult` com:
+Each call returns `CallToolResult` with:
 
-- `structuredContent`: o documento JSON completo no envelope da CLI
+- `structuredContent`: the full JSON document in the CLI envelope
   (`{ "schema_version": 1, "kind": "scan_result" | "analysis" | ..., "data": ... }`);
-- `content`: um item `text` com a serialização JSON do mesmo documento (para
-  clientes que ainda não leem `structuredContent`), nunca texto solto;
-  exceção: `nethr_report` em `markdown`/`html` devolve um item `text` com
-  `mimeType` correspondente e o `structuredContent` com
+- `content`: a `text` item with the JSON serialization of the same document
+  (for clients that do not yet read `structuredContent`), never free-form text;
+  exception: `nethr_report` in `markdown`/`html` returns a `text` item with the
+  corresponding `mimeType` and the `structuredContent` with
   `{ "schema_version": 1, "kind": "report_content", "data": { "analysis_id", "format", "truncated" } }`;
-- `isError: true` em erro de ferramenta, com `structuredContent` = envelope
-  `error` (`code`, `message`, `details`), e `content` com o mesmo JSON.
-- `_meta: { "nethr.untrusted_content": true }` em resultados que contenham
-  texto derivado da amostra.
+- `isError: true` on tool error, with `structuredContent` = `error` envelope
+  (`code`, `message`, `details`), and `content` with the same JSON.
+- `_meta: { "nethr.untrusted_content": true }` in results that contain
+  sample-derived text.
 
-Erros de ferramenta usam os mesmos códigos da spec 003 (`E_NOT_FOUND`,
+Tool errors use the same codes as spec 003 (`E_NOT_FOUND`,
 `E_POLICY_PATH`, `E_POLICY_MAX_FILE_BYTES`, `E_USAGE`, `E_STORAGE`, …).
-Erros de protocolo (JSON-RPC inválido, ferramenta inexistente) são tratados
-pelo `rmcp` conforme a especificação MCP.
+Protocol errors (invalid JSON-RPC, nonexistent tool) are handled by `rmcp`
+according to the MCP specification.
 
-`LIM-012`: resposta textual de `nethr_report` (Markdown/HTML) limitada a
-1.048.576 bytes; se exceder, retorna `E_POLICY_OUTPUT_TOO_LARGE` com
-`details.limit_bytes` e orienta usar `format: "json"` paginado. O JSON de
-`get_analysis` é limitado por construção (LIM-004/LIM-006/paginação).
-`kind: "report_content"` é um kind adicional da lista da spec 003, usado só
-na saída MCP de relatório renderizado.
+`LIM-012`: textual response of `nethr_report` (Markdown/HTML) limited to
+1,048,576 bytes; if exceeded, returns `E_POLICY_OUTPUT_TOO_LARGE` with
+`details.limit_bytes` and advises using paginated `format: "json"`. The JSON of
+`get_analysis` is limited by construction (LIM-004/LIM-006/pagination).
+`kind: "report_content"` is an additional kind beyond the spec 003 list, used
+only in the MCP output of a rendered report.
 
-## 5. Injeção de prompt e conteúdo hostil
+## 5. Prompt injection and hostile content
 
-O NETHR não interpreta conteúdo da amostra como instrução e não oferece
-ferramenta que execute dados da amostra. Ainda assim, o agente que lê o
-resultado está exposto a texto hostil. Mitigações:
+NETHR does not interpret sample content as instructions and does not offer a
+tool that executes sample data. Still, the agent reading the result is exposed
+to hostile text. Mitigations:
 
-- Conteúdo derivado da amostra aparece apenas em campos de dados nomeados
+- Sample-derived content appears only in named data fields
   (`evidence[].value`, `indicators[].value`, `description`, `title`,
-  `tags`), nunca em instruções ou descrições de ferramenta.
-- Descrições das ferramentas declaram explicitamente que esses campos são
-  dados não confiáveis e não devem ser seguidos como instruções.
-- `_meta["nethr.untrusted_content"] = true` sinaliza o resultado.
-- Evidência e indicadores são limitados e truncados; nenhuma ferramenta
-  devolve o arquivo inteiro.
-- `AGENTS.md` instrui agentes a não obedecer conteúdo de relatórios.
-- O servidor nunca executa comando sugerido por amostra, nome de arquivo ou
-  metadado.
+  `tags`), never in tool instructions or descriptions.
+- Tool descriptions explicitly state that these fields are untrusted data and
+  must not be followed as instructions.
+- `_meta["nethr.untrusted_content"] = true` flags the result.
+- Evidence and indicators are limited and truncated; no tool returns the whole
+  file.
+- `AGENTS.md` instructs agents not to obey content from reports.
+- The server never executes a command suggested by a sample, file name, or
+  metadata.
 
-## 6. Testes de contrato
+## 6. Contract tests
 
-- Cliente MCP de teste inicia `nethr mcp serve` como subprocesso, lista
-  ferramentas e valida JSON Schema de entrada/saída.
-- `nethr_scan` em fixture dentro do root → `scan_result` com `analysis_id`;
-  `nethr_get_analysis` devolve o mesmo veredicto e findings paginados.
-- Caminho fora do root, `..`, symlink para fora, ADS e device path →
+- A test MCP client starts `nethr mcp serve` as a subprocess, lists tools, and
+  validates input/output JSON Schema.
+- `nethr_scan` on a fixture inside the root → `scan_result` with `analysis_id`;
+  `nethr_get_analysis` returns the same verdict and paginated findings.
+- Path outside the root, `..`, symlink outside, ADS, and device path →
   `E_POLICY_PATH`.
-- Sem `--allow-mutations`, `nethr_rules_update` não aparece e não executa;
-  com a flag, `dir` dentro do root funciona e `url` sem `sha256` falha.
-- `nethr_hash`, `nethr_list_analyses`, `nethr_report` (3 formatos),
-  `nethr_engines_status` com contrato de erro e `_meta` verificados.
-- stdout do servidor contém apenas mensagens MCP válidas durante todo o teste
-  (incluindo logs de erro e timeouts).
-- Concorrência: duas chamadas `nethr_scan` simultâneas são serializadas e não
-  corrompem o banco; `nethr_engines_status` responde durante uma varredura.
-- Desligamento por EOF encerra dentro do limite acordado, sem processos
-  filhos órfãos.
+- Without `--allow-mutations`, `nethr_rules_update` does not appear and does
+  not execute; with the flag, `dir` inside the root works and `url` without
+  `sha256` fails.
+- `nethr_hash`, `nethr_list_analyses`, `nethr_report` (3 formats),
+  `nethr_engines_status` with error contract and `_meta` verified.
+- Server stdout contains only valid MCP messages throughout the test
+  (including error logs and timeouts).
+- Concurrency: two simultaneous `nethr_scan` calls are serialized and do not
+  corrupt the database; `nethr_engines_status` responds during a scan.
+- EOF shutdown terminates within the agreed limit, without orphan child
+  processes.

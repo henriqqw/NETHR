@@ -1,74 +1,91 @@
-# NETHR — Segurança
+# NETHR — Security
 
-Este documento resume o threat model e as práticas de segurança do NETHR. A
-especificação normativa está em
-[specs/007-security-and-limits.md](specs/007-security-and-limits.md); em caso
-de divergência, a spec prevalece e este arquivo é atualizado.
+This document summarizes NETHR's threat model and security practices. The
+normative specification is in
+[specs/007-security-and-limits.md](specs/007-security-and-limits.md); in case
+of divergence, the spec prevails and this file is updated.
 
-## 1. Garantias de desenho
+## 1. Design guarantees
 
-- **Nunca executa a amostra.** Análise é leitura de bytes; não há shell,
-  emulador ou VM na v0.1.
-- **Sem rede por padrão.** `scan`, `hash`, `history`, `report`,
-  `engines status` e MCP não abrem sockets nem consultam DNS. A única operação
-  de rede é `rules update --from https://...` (Fase 2), explícita, com HTTPS e
-  SHA-256 obrigatórios.
-- **Sem upload.** Nenhuma amostra, hash ou relatório sai da máquina, exceto se
-  o operador configurar um `clamd` remoto (a amostra é então enviada ao
-  endpoint escolhido; documentado em `engines status`/README).
-- **Limites ativos por padrão.** Tamanho de arquivo, bytes analisados, lote,
-  findings, strings, indicadores, timeout, archive e regras
-  (`LIM-001`..`LIM-012`). Excesso é recusado ou reportado como limitação;
-  nunca silencioso.
-- **Entrada hostil é dado.** Nomes, strings, metadados, descrições de regras
-  e respostas de motor são tratados como dados; nunca instruções, HTML ativo
-  ou comandos. Saídas textuais sanitizam caracteres de controle; JSON escapa
-  por serialização; HTML usa escaping e CSP sem scripts.
-- **Caminhos confinados.** O MCP exige `--allow-root`; path traversal, ADS,
-  device paths e symlinks que escapam são recusados. Recursão não segue
-  symlinks.
-- **Memória segura.** `#![forbid(unsafe_code)]`; parsers em Rust (goblin,
-  YARA-X, zip) com limites e testes de entrada malformada.
-- **Supply chain.** `Cargo.lock` commitado, builds `--locked`, auditoria de
-  dependências no CI. LIEF foi adiado porque baixa artefatos nativos em tempo
-  de build; ClamAV é externo por licença (GPL-2.0) e isolamento.
+- **Never executes the sample.** Analysis is reading bytes; there is no shell,
+  emulator, or VM in v0.1.
+- **No network by default.** `scan`, `hash`, `history`, `report`,
+  `engines status`, and MCP do not open sockets or query DNS unless one of the
+  explicit exceptions below applies:
+  1. `rules update --from https://...` (Phase 2), explicit, with HTTPS and
+     SHA-256 mandatory.
+  2. The opt-in VirusTotal SHA-256 lookup (implemented), only when the
+     `virustotal` engine is selected explicitly or enabled via configuration in
+     `auto`; it sends only the SHA-256 and API key to the configured
+     `api_base_url`, never sample bytes, and has no upload or telemetry.
+     `engines status` makes no network request and spends no API quota.
+  3. An operator-configured remote `clamd` endpoint (the sample is sent to the
+     chosen endpoint; documented in `engines status`/README).
+  HashDB is local and offline and never opens the network.
+- **No sample upload.** No sample, hash, or report leaves the machine by
+  default. A remote `clamd` endpoint sends the sample to the configured host;
+  VirusTotal sends only the SHA-256 and API key (never sample bytes);
+  `rules update` sends no sample data or history.
+- **VirusTotal key handling.** The API key is read only from the environment
+  variable named by `engines.virustotal.api_key_env` (default `VT_API_KEY`);
+  it is never stored in configuration and never printed in status, logs, or
+  errors. VirusTotal responses are limited to 256 KiB, parsed as untrusted
+  JSON, and only integer analysis stats are rendered, never vendor strings.
+- **Limits active by default.** File size, analyzed bytes, batch, findings,
+  strings, indicators, timeout, archive, rules, and HashDB
+  (`LIM-001`..`LIM-013`). Excess is rejected or reported as a limitation; never
+  silent. HashDB limits are fixed constants in v0.1 (64 files, 256 MiB total
+  input bytes, 5,000,000 unique hashes).
+- **Hostile input is data.** Names, strings, metadata, rule descriptions, and
+  engine responses are treated as data; never instructions, active HTML, or
+  commands. Text outputs sanitize control characters; JSON escapes through
+  serialization; HTML uses escaping and CSP without scripts.
+- **Confined paths.** MCP requires `--allow-root`; path traversal, ADS, device
+  paths, and escaping symlinks are rejected. Recursion does not follow symlinks.
+- **Memory safe.** `#![forbid(unsafe_code)]`; parsers in Rust (goblin, YARA-X,
+  zip) with limits and malformed-input tests.
+- **Supply chain.** `Cargo.lock` committed, `--locked` builds, dependency audit
+  in CI. LIEF was deferred because it downloads native artifacts at build time;
+  ClamAV is external for license (GPL-2.0) and isolation reasons.
 
-## 2. Modelo de ameaças (resumo)
+## 2. Threat model (summary)
 
-| Ativo | Ameaça | Controle principal |
+| Asset | Threat | Main control |
 |---|---|---|
-| Host do analista | execução acidental de amostra | nenhum caminho de execução; ClamAV por stdin/stream |
-| Host do analista | exploit de parser/DoS | Rust seguro, limites, streaming, timeout |
-| Host do analista | archive bomb / path traversal | sem extração na v0.1; guardas de tamanho/ratio/nomes |
-| Dados e terminal | injeção de terminal/HTML/Markdown/SQL | sanitização, escaping, CSP, queries parametrizadas |
-| Agente de IA | prompt injection via amostra | conteúdo como dado, ferramentas sem execução, `_meta` não confiável, `AGENTS.md` |
-| Cadeia de suprimentos | dependência vulnerável/maliciosa | lockfile, auditoria, mínimo de dependências, revisão de build scripts |
-| Privacidade | envio implícito de dados | zero rede por padrão; sem telemetria; única exceção explícita acima |
+| Analyst host | accidental sample execution | no execution path; ClamAV via stdin/stream |
+| Analyst host | parser exploit/DoS | safe Rust, limits, streaming, timeout |
+| Analyst host | archive bomb / path traversal | no extraction in v0.1; size/ratio/name guards |
+| Data and terminal | terminal/HTML/Markdown/SQL injection | sanitization, escaping, CSP, parameterized queries |
+| AI agent | prompt injection via sample | content as data, tools without execution, untrusted `_meta`, `AGENTS.md` |
+| Supply chain | vulnerable/malicious dependency | lockfile, audit, minimum dependencies, review of build scripts |
+| Privacy | implicit data transmission | zero network by default; no telemetry; only the explicit exceptions in §1 (rules update, opt-in VirusTotal SHA-256 lookup, remote ClamAV) |
+| Secrets | API key leakage | VirusTotal key read only from the configured environment variable; never stored in config or printed in status/logs/errors; 401/403 details exclude the key |
+| Analyst host | HashDB resource exhaustion | `LIM-013` fixed limits; local files only; no network |
 
-Fora de escopo: host/kernel comprometidos, adulteração do binário do NETHR,
-segurança do transporte/endpoint de um ClamAV remoto, malware que explora
-vulnerabilidade de hardware durante a leitura.
+Out of scope: compromised host/kernel, tampering with the NETHR binary, security
+of the transport/endpoint of a remote ClamAV or of the VirusTotal service,
+malware that exploits a hardware vulnerability during reading.
 
-## 3. Versões suportadas
+## 3. Supported versions
 
-Não há release publicada. Quando houver, a política de suporte será
-documentada aqui e no `README.md`; correções de segurança serão aplicadas na
-versão mais recente e anunciadas no `CHANGELOG.md`.
+No release has been published. When there is one, the support policy will be
+documented here and in `README.md`; security fixes will be applied to the latest
+version and announced in `CHANGELOG.md`.
 
-## 4. Como relatar uma vulnerabilidade
+## 4. How to report a vulnerability
 
-O repositório ainda não foi publicado. Antes da Fase 1, um canal privado
-(security advisory do repositório ou contato definido pelo mantenedor) será
-registrado nesta seção. Até lá:
+The repository has not been published yet. Before Phase 1, a private channel
+(repository security advisory or contact defined by the maintainer) will be
+recorded in this section. Until then:
 
-- não abra issue pública com detalhes exploráveis;
-- descreva o impacto, a versão/commit, o ambiente e um passo a passo mínimo
-  de reprodução;
-- não inclua amostras reais de malware nem dados de terceiros.
+- do not open a public issue with exploitable details;
+- describe the impact, the version/commit, the environment, and a minimal
+  step-by-step reproduction;
+- do not include real malware samples or third-party data.
 
-## 5. Uso esperado
+## 5. Expected use
 
-O NETHR é uma ferramenta de triagem local. Ele não substitui antivírus, EDR,
-sandbox ou julgamento humano. `clean` significa apenas que as checagens
-executadas não encontraram nada; o relatório sempre declara cobertura,
-limitações e a frase "Absence of detection is not proof of safety.".
+NETHR is a local triage tool. It does not replace antivirus, EDR, a sandbox, or
+human judgment. `clean` means only that the checks executed found nothing; the
+report always states coverage, limitations, and the sentence "Absence of
+detection is not proof of safety.".

@@ -1,118 +1,139 @@
-# 007 — Segurança, limites, configuração e modelo de ameaças
+# 007 — Security, limits, configuration, and threat model
 
-Status: rascunho para aprovação · Versão do documento: 0.1 · Data: 2026-12-21
+Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 
-## 1. Modelo de ameaças
+## 1. Threat model
 
-| Ativo | Ameaça | Controle |
+| Asset | Threat | Control |
 |---|---|---|
-| Host do analista | Execução acidental de amostra | O NETHR nunca executa a amostra; sem shell, sem `Command` com dados da amostra; ClamAV recebe a amostra por stdin/stream, não por caminho em argumento |
-| Host do analista | Exploração de parser (PE/ELF/ZIP/PDF) | Parsers Rust seguros (sem `unsafe` no crate), limites de bytes/entradas, entradas malformadas tratadas como erro, testes com truncamento/fuzz futuro |
-| Host do analista | Consumo excessivo de memória/CPU/disco | `LIM-xxx` ativos por padrão, streaming para hash/ClamAV, leitura limitada para analisadores, timeout por motor, máximo de arquivos |
-| Host do analista | Archive bomb / path traversal | ZIP nunca extraído para disco na v0.1; guardas de tamanho/ratio/entradas; nomes relativos sem `..`, absolutos ou symlinks quando houver extração |
-| Host do analista | Injeção de terminal | Sanitização de caracteres de controle (C0/C1/ESC/ANSI/NUL) em toda saída textual; JSON escapa por `serde_json` |
-| Analista/agente | Injeção de HTML/Markdown | Escaping completo em HTML/Markdown, CSP sem scripts, nenhuma URL da amostra vira link ativo |
-| Agente de IA | Prompt injection via amostra/metadados | Conteúdo da amostra é dado; ferramentas não executam instruções; metadados de não confiança; `AGENTS.md` |
-| Host do analista | Escrita fora do destino | Escrita apenas em `<home>` (SQLite/regras) e em `--output`; atômica; sem sobrescrita sem `--force`; MCP sem `--output` |
-| Dados locais | Exposição acidental | Nada sai da máquina; única rede é `rules update` HTTPS explícito; sem telemetria; sem upload de amostra |
-| Cadeia de suprimentos | Dependência maliciosa/vulnerável | `Cargo.lock` commitado, `cargo deny`/`cargo audit` no CI, mínimo de dependências, avaliação de build scripts (LIEF adiado por baixar artefatos), revisão antes de atualizar |
-| Segredos | Vazamento em logs/config | Nenhum segredo exigido na v0.1; logs não incluem bytes da amostra; token HTTP (futuro) lido de ambiente/arquivo, nunca impresso |
+| Analyst host | Accidental sample execution | NETHR never executes the sample; no shell, no `Command` with sample data; ClamAV receives the sample via stdin/stream, not via a path argument |
+| Analyst host | Parser exploitation (PE/ELF/ZIP/PDF) | Safe Rust parsers (no `unsafe` in the crate), byte/entry limits, malformed inputs treated as errors, truncation tests/future fuzzing |
+| Analyst host | Excessive memory/CPU/disk consumption | `LIM-xxx` active by default, streaming for hash/ClamAV, limited reads for analyzers, per-engine timeout, maximum files |
+| Analyst host | Archive bomb / path traversal | ZIP never extracted to disk in v0.1; size/ratio/entry guards; relative names without `..`, absolute paths, or symlinks when extraction is present |
+| Analyst host | Terminal injection | Sanitization of control characters (C0/C1/ESC/ANSI/NUL) in all textual output; JSON escaped by `serde_json` |
+| Analyst/agent | HTML/Markdown injection | Full escaping in HTML/Markdown, CSP without scripts, no sample URL becomes an active link |
+| AI agent | Prompt injection via sample/metadata | Sample content is data; tools do not execute instructions; untrusted metadata; `AGENTS.md` |
+| Analyst host | Writing outside the destination | Writes only to `<home>` (SQLite/rules) and to `--output`; atomic; no overwrite without `--force`; MCP has no `--output` |
+| Local data | Accidental exposure | Nothing leaves the machine by default; explicit exceptions are HTTPS `rules update`, the opt-in VirusTotal SHA-256 lookup (hash and API key only), and an operator-configured remote ClamAV endpoint; no telemetry; no sample upload |
+| Analyst host | Unintended network/data transfer | Zero network by default; HashDB is local and offline; VirusTotal is opt-in, SHA-256-only, and never uploads sample bytes; remote ClamAV requires explicit operator configuration |
+| Analyst host | VirusTotal response/secret handling | Response limited to 256 KiB and parsed as untrusted JSON; only integer stats rendered, never vendor strings; API key read only from the configured environment variable, never stored or printed; base URL validated (HTTPS, loopback `http` only for tests) |
+| Analyst host | HashDB resource exhaustion | `LIM-013` fixed constants (64 files, 256 MiB total input bytes, 5,000,000 unique hashes); stop at the limit with `HASHDB_LIMIT`; local files only |
+| Supply chain | Malicious/vulnerable dependency | `Cargo.lock` committed, `cargo deny`/`cargo audit` in CI, minimal dependencies, build script evaluation (LIEF postponed for downloading artifacts), review before updating |
+| Secrets | Leakage in logs/config | VirusTotal API key is read only from the environment variable named by `api_key_env` (default `VT_API_KEY`), never stored in config, never printed in status/logs/errors; logs do not include sample bytes; HTTP token (future) read from environment/file, never printed |
 
-Fora do modelo: comprometimento do kernel/host, amostra executada por outro
-programa, adulteração do binário do NETHR, amostra explorando CPU/hardware
-após ser apenas lida (mitigado por Rust seguro e parsers consolidados), e
-segurança do endpoint remoto do ClamAV (operador).
+Out of model: kernel/host compromise, sample executed by another program,
+tampering with the NETHR binary, sample exploiting CPU/hardware after merely
+being read (mitigated by safe Rust and established parsers), and security of
+remote services (the operator-configured ClamAV endpoint and VirusTotal).
 
-## 2. Limites (`LIM-xxx`)
+## 2. Limits (`LIM-xxx`)
 
-Defaults; sobrescrevíveis por configuração/CLI, salvo indicação. Valores
-inválidos (zero/negativo/fora de faixa) → `E_CONFIG`/`E_USAGE`.
+Defaults; overridable by configuration/CLI, unless indicated. Invalid values
+(zero/negative/out of range) → `E_CONFIG`/`E_USAGE`.
 
-| ID | Limite | Default | Escopo |
+| ID | Limit | Default | Scope |
 |---|---|---|---|
-| LIM-001 | `max_file_bytes` (recusa dura) | 1.073.741.824 (1 GiB) | arquivo individual; hash e varredura |
-| LIM-002 | `max_analysis_bytes` (bytes lidos por analisadores de conteúdo) | 67.108.864 (64 MiB) | PE/ELF/strings/scripts/documentos |
-| LIM-003 | `max_files_per_scan` | 10.000 | lote/recursão; exceder recusa antes de analisar |
-| LIM-004 | `max_findings_per_analysis` | 500 | findings persistidos/reportados; exceder trunca e marca `FINDINGS_TRUNCATED` |
-| LIM-005 | `strings.max_count` / `strings.min_length` / `strings.max_bytes_each` | 5.000 / 4 / 4.096 | extração de strings |
-| LIM-006 | `max_evidence_bytes` | 2.048 | cada valor de evidência/indicador; exceder trunca com `truncated: true` |
-| LIM-007 | `max_indicators` | 2.000 | indicadores por análise |
-| LIM-008 | `engine_timeout_seconds` | 300 | por motor por arquivo; ClamAV default 120 (config própria); timeout → `ENGINE_TIMEOUT` |
-| LIM-009 | Archive | entradas 1.000; entrada 64 MiB; total descomprimido 256 MiB; ratio 100:1 | ZIP/arquivos; sem extração para disco na v0.1 |
-| LIM-010 | Ruleset | 32 MiB; 20.000 regras; 512 arquivos | carga e `rules update` |
-| LIM-011 | `max_walk_depth` | 32 | recursão de diretórios |
-| LIM-012 | `mcp.max_report_bytes` | 1.048.576 | resposta textual de `nethr_report` no MCP |
+| LIM-001 | `max_file_bytes` (hard refusal) | 1,073,741,824 (1 GiB) | individual file; hash and scan |
+| LIM-002 | `max_analysis_bytes` (bytes read by content analyzers) | 67,108,864 (64 MiB) | PE/ELF/strings/scripts/documents |
+| LIM-003 | `max_files_per_scan` | 10,000 | batch/recursion; exceeding refuses before analyzing |
+| LIM-004 | `max_findings_per_analysis` | 500 | persisted/reported findings; exceeding truncates and marks `FINDINGS_TRUNCATED` |
+| LIM-005 | `strings.max_count` / `strings.min_length` / `strings.max_bytes_each` | 5,000 / 4 / 4,096 | string extraction |
+| LIM-006 | `max_evidence_bytes` | 2,048 | each evidence/indicator value; exceeding truncates with `truncated: true` |
+| LIM-007 | `max_indicators` | 2,000 | indicators per analysis |
+| LIM-008 | `engine_timeout_seconds` | 300 | per engine per file; ClamAV default 120 (own config); timeout → `ENGINE_TIMEOUT` |
+| LIM-009 | Archive | entries 1,000; entry 64 MiB; total uncompressed 256 MiB; ratio 100:1 | ZIP/files; no extraction to disk in v0.1 |
+| LIM-010 | Ruleset | 32 MiB; 20,000 rules; 512 files | loading and `rules update` |
+| LIM-011 | `max_walk_depth` | 32 | directory recursion |
+| LIM-012 | `mcp.max_report_bytes` | 1,048,576 | textual response of `nethr_report` in MCP |
+| LIM-013 | HashDB | 64 files; 256 MiB total input bytes; 5,000,000 unique hashes (fixed constants in v0.1, not configurable) | local HashDB loading |
 
-Regras de aplicação:
+Application rules:
 
-- LIM-001 e LIM-003 recusam a entrada (`E_POLICY_MAX_FILE_BYTES`,
-  `E_POLICY_MAX_FILES`, exit 4). Nos lotes, arquivo individual acima de
-  LIM-001 vira erro embutido no item e os demais continuam; diretório acima de
-  LIM-003 é recusado por inteiro.
-- LIM-002 e LIM-005..LIM-007 não recusam a amostra: reduzem o escopo e
-  registram limitação + `coverage.complete = false` quando aplicável.
-- LIM-004 trunca findings e registra `FINDINGS_TRUNCATED`.
-- LIM-008 expira o motor e registra `ENGINE_TIMEOUT`; a análise continua.
-- LIM-009 protege o analisador ZIP: se declarar entradas/bytes/ratio acima do
-  limite, o arquivo é analisado apenas nos campos de cabeçalho seguros e a
-  limitação `ARCHIVE_LIMIT` é registrada; nenhuma entrada é descomprimida
-  além do limite.
-- Limites de arquivo e de lote são checados antes de abrir/ler o conteúdo
-  quando os metadados permitem; durante a leitura, o limite é reforçado
-  (arquivo pode crescer entre `stat` e leitura).
+- LIM-001 and LIM-003 refuse the input (`E_POLICY_MAX_FILE_BYTES`,
+  `E_POLICY_MAX_FILES`, exit 4). In batches, an individual file above LIM-001
+  becomes an error embedded in the item and the others continue; a directory
+  above LIM-003 is refused in its entirety.
+- LIM-002 and LIM-005..LIM-007 do not refuse the sample: they reduce the scope
+  and record a limitation + `coverage.complete = false` when applicable.
+- LIM-004 truncates findings and records `FINDINGS_TRUNCATED`.
+- LIM-008 expires the engine and records `ENGINE_TIMEOUT`; the analysis
+  continues.
+- LIM-009 protects the ZIP analyzer: if it declares entries/bytes/ratio above
+  the limit, the file is analyzed only in the safe header fields and the
+  `ARCHIVE_LIMIT` limitation is recorded; no entry is decompressed beyond the
+  limit.
+- LIM-013 is fixed in v0.1 and not configurable. Exceeding any bound records
+  `HASHDB_LIMIT` and makes coverage incomplete; the engine does not load beyond
+  the limit. An unreadable file or a file-level format failure is an engine
+  error (`ENGINE_ERROR`) and the check status is `error`.
+- File and batch limits are checked before opening/reading content when
+  metadata allows; during reading, the limit is enforced (the file may grow
+  between `stat` and read).
 
-## 3. Caminhos e arquivos
+## 3. Paths and files
 
-- Apenas arquivos regulares são analisados. Pipes, sockets, dispositivos e
-  diretórios (sem `--recursive`) → `E_NOT_A_FILE`.
-- No CLI, um symlink explícito para arquivo regular é resolvido e analisado
-  (intenção do operador); na varredura recursiva, symlinks são ignorados.
-  No MCP, o alvo canônico precisa permanecer dentro do root.
-- Device paths do Windows (`\\.\`, `\\?\GLOBALROOT`) e ADS (`foo:bar`) são
-  recusados (`E_POLICY_PATH`). Caminhos UNC são aceitos no CLI se o arquivo
-  for regular e legível; no MCP, somente se um root configurado cobrir o
-  compartilhamento.
-- A amostra é aberta somente leitura; nunca `mmap` com escrita; nunca `chmod`,
-  `rename`, `delete` ou `copy` da amostra na v0.1.
-- Nomes de arquivo são exibidos sanitizados no texto; no JSON são strings
-  escapadas (incluindo `\u0000`–`\u001f`).
+- Only regular files are analyzed. Pipes, sockets, devices, and directories
+  (without `--recursive`) → `E_NOT_A_FILE`.
+- In the CLI, an explicit symlink to a regular file is resolved and analyzed
+  (operator intent); in recursive scanning, symlinks are ignored. In MCP, the
+  canonical target must remain inside the root.
+- Windows device paths (`\\.\`, `\\?\GLOBALROOT`) and ADS (`foo:bar`) are
+  refused (`E_POLICY_PATH`). UNC paths are accepted in the CLI if the file is
+  regular and readable; in MCP, only if a configured root covers the share.
+- The sample is opened read-only; never `mmap` with write; never `chmod`,
+  `rename`, `delete`, or `copy` the sample in v0.1.
+- File names are displayed sanitized in text; in JSON they are escaped strings
+  (including `\u0000`–`\u001f`).
 
-## 4. Conteúdo hostil e prompt injection
+## 4. Hostile content and prompt injection
 
-- Toda string vinda da amostra, de regras YARA (meta/descrição) ou de
-  resposta de motor é dado. O código nunca faz `eval`, invocação de shell,
-  interpretação de URL ou navegação a partir desse conteúdo.
-- Saída de terminal sanitiza caracteres de controle; `title`/`description`
-  nunca são montados com conteúdo da amostra sem sanitização.
-- HTML: ver spec 005 §4.3.
-- MCP: ver spec 006 §5.
-- O relatório Metadados nunca inclui a amostra bruta; strings aparecem apenas
-  como evidência/indicador limitado, com offsets.
+- Every string coming from the sample, YARA rules (meta/description), or an
+  engine response is data. The code never does `eval`, shell invocation, URL
+  interpretation, or navigation from that content. VirusTotal responses are
+  untrusted JSON: only integer analysis stats are rendered, never vendor
+  strings.
+- Terminal output sanitizes control characters; `title`/`description` are
+  never assembled with sample content without sanitization.
+- HTML: see spec 005 §4.3.
+- MCP: see spec 006 §5.
+- The Metadata report never includes the raw sample; strings appear only as
+  limited evidence/indicators, with offsets.
 
-## 5. Rede
+## 5. Network
 
-- Operação normal (scan, hash, history, report, engines status, MCP): zero
-  rede. Nenhum DNS, socket ou HTTP é aberto.
-- `rules update --from https://...` (Fase 2): única operação de rede, explícita,
-  com HTTPS obrigatório, checksum SHA-256 obrigatório, limite de download e
-  timeout. Sem redirecionamentos para esquemas diferentes de HTTPS; redireção
-  para host diferente exige `--allow-redirect-host` (ou é recusada; fixar na
-  implementação e testar). Não envia dados da amostra nem histórico.
-- ClamAV `clamd` pode apontar para host remoto por configuração explícita do
-  operador; a amostra é então enviada ao endpoint configurado. Documentar no
-  `engines status` e no README que isso configura transferência de amostra.
-  Default: endpoint local (`tcp://127.0.0.1:3310`).
-- Nenhuma telemetria, update check, feed automático ou API de reputação.
+- Normal operation (scan, hash, history, report, engines status, MCP): zero
+  network by default. No DNS, socket, or HTTP is opened unless one of the
+  explicit exceptions below applies. HashDB is local and offline and never
+  opens the network.
+- Explicit exceptions:
+  1. `rules update --from https://...` (Phase 2): explicit, with mandatory
+     HTTPS, mandatory SHA-256 checksum, download limit, and timeout. No
+     redirects to schemes other than HTTPS; a redirect to a different host
+     requires `--allow-redirect-host` (or is refused; fix in the
+     implementation and test). It sends no sample data or history.
+  2. VirusTotal SHA-256 lookup (implemented): only when the `virustotal` engine is
+     selected explicitly or enabled via configuration in `auto`; `GET
+     {api_base_url}/files/{sha256}` with header `x-apikey`. It sends only the
+     SHA-256 and API key to `api_base_url`; no upload, no sample bytes, no
+     telemetry. The API key is read only from the environment variable named by
+     `api_key_env` and is never stored in config or printed. The response is
+     limited to 256 KiB. `engines status` makes no network request and spends
+     no API quota. `api_base_url` must be HTTPS except loopback `http` for
+     tests.
+  3. ClamAV `clamd` may point to a remote host by explicit operator
+     configuration; the sample is then sent to the configured endpoint.
+     Document in `engines status` and the README that this configures sample
+     transfer. Default: local endpoint (`tcp://127.0.0.1:3310`).
+- No telemetry, update check, automatic feed, or automatic reputation lookup.
 
-## 6. Configuração e diretórios
+## 6. Configuration and directories
 
-Home efetivo, em ordem: `--home` > `NETHR_HOME` > diretório local de dados da
-plataforma (`directories`: `data_local_dir()/nethr` no Windows; equivalente
-XDG no Linux). Config, em ordem: `--config` > `NETHR_CONFIG` >
-`<home>/config.toml` > defaults. Precedência por chave: CLI > ambiente >
-arquivo > default.
+Effective home, in order: `--home` > `NETHR_HOME` > platform local data
+directory (`directories`: `data_local_dir()/nethr` on Windows; XDG equivalent
+on Linux). Config, in order: `--config` > `NETHR_CONFIG` > `<home>/config.toml`
+> defaults. Per-key precedence: CLI > environment > file > default.
 
-Arquivo TOML (chaves iniciais; comentários em inglês no template gerado):
+TOML file (initial keys; comments in English in the generated template):
 
 ```toml
 [limits]
@@ -143,7 +164,7 @@ max_files = 512
 
 [engines.yara]
 enabled = true
-rules_dirs = []            # vazio = conjunto ativo em <home>/rules
+rules_dirs = []            # empty = active set in <home>/rules
 
 [engines.clamav]
 enabled = true
@@ -152,81 +173,120 @@ clamd_endpoint = "tcp://127.0.0.1:3310"
 clamscan_path = "clamscan"
 timeout_seconds = 120
 
-[engines.hashlist]
+[engines.hashdb]
 enabled = false
-paths = []
+paths = []                 # local SHA-256 hash files
+
+[engines.virustotal]
+enabled = false
+api_key_env = "VT_API_KEY"
+timeout_seconds = 30
+api_base_url = "https://www.virustotal.com/api/v3"
 
 [mcp]
 max_report_bytes = 1048576
 ```
 
-- Chave desconhecida no arquivo de configuração é erro (`E_CONFIG`) na v0.1
-  (falha cedo contra typo); comentários e chaves conhecidas são aceitos.
-- Variáveis de ambiente de configuração: `NETHR_HOME`, `NETHR_CONFIG`,
-  `NETHR_LOG` (filtro de log), `NETHR_NO_COLOR`. Sem variáveis para cada
-  chave na v0.1 (flag/arquivo bastam).
-- O arquivo de configuração nunca contém bytes de amostra; o template
-  documentado é a referência. `--help` não imprime valores sensíveis.
+- The VirusTotal API key is never stored in the configuration file;
+  `engines.virustotal.api_key_env` names the environment variable that holds
+  it (default `VT_API_KEY`). The key is never printed in status, logs, or
+  errors.
 
-## 7. Logging e erros
+- An unknown key in the configuration file is an error (`E_CONFIG`) in v0.1
+  (fail early against typos); comments and known keys are accepted.
+- Configuration environment variables: `NETHR_HOME`, `NETHR_CONFIG`,
+  `NETHR_LOG` (log filter), `NETHR_NO_COLOR`. No per-key variables in v0.1
+  (flag/file suffice).
+- The configuration file never contains sample bytes; the documented template
+  is the reference. `--help` does not print sensitive values.
 
-- `tracing` para stderr; nível via `RUST_LOG`/`NETHR_LOG`/`--verbose`.
-- Logs incluem código do erro, caminho, tamanho, duração e nome do motor;
-  nunca bytes da amostra, conteúdo de strings ou a chave de API futura.
-- Erros esperados viram códigos estáveis (spec 003 §4); `E_INTERNAL` só para
-  bug e loga backtrace apenas com `--verbose`.
-- Nenhum `unwrap`/`expect` em entrada de usuário/arquivo; `forbid(unsafe_code)`.
+## 7. Logging and errors
 
-## 8. SQLite e integridade
+- `tracing` to stderr; level via `RUST_LOG`/`NETHR_LOG`/`--verbose`.
+- Logs include error code, path, size, duration, and engine name; never sample
+  bytes, string content, or the VirusTotal API key. Status, logs, and errors
+  must not include the key value (including VirusTotal 401/403 details).
+- Expected errors become stable codes (spec 003 §4); `E_INTERNAL` only for
+  bugs, and logs a backtrace only with `--verbose`.
+- No `unwrap`/`expect` on user/file input; `forbid(unsafe_code)`.
 
-- Queries sempre parametrizadas; nunca interpolar caminho, nome ou conteúdo
-  em SQL.
-- WAL e transações; banco local com permissões do usuário. O NETHR não cria
-  banco em compartilhamento de rede por padrão (caminho `<home>`).
-- Backups não são automáticos na v0.1; o banco é recriável a partir das
-  amostras. Documentar que `--no-store` evita qualquer persistência.
+## 8. SQLite and integrity
 
-## 9. Quarentena e sandbox dinâmica (Fase 5, não v0.1)
+- Queries always parameterized; never interpolate path, name, or content into
+  SQL.
+- WAL and transactions; local database with user permissions. NETHR does not
+  create a database on a network share by default (`<home>` path).
+- Backups are not automatic in v0.1; the database is recreatable from the
+  samples. Document that `--no-store` avoids any persistence.
 
-Não implementar agora. Requisitos mínimos quando entrarem:
+## 9. Quarantine and dynamic sandbox (Phase 5, not v0.1)
 
-- **Sandbox:** opt-in explícito por execução; backend externo isolado (VM/API
-  de sandbox dedicado), nunca o host; rede desligada por padrão; snapshot
-  limpo obrigatório; timeout e kill do ambiente; relatório separa achados
-  dinâmicos dos estáticos; threat model e ADR próprios; sem execução no
-  Windows do analista sem isolamento.
-- **Quarentena:** comando explícito, cópia (não mover por padrão) para
-  diretório com permissões restritas do usuário, nome endereçável por SHA-256,
-  metadados de origem, sem execução do arquivo quarentenado, operação de
-  restauração explícita, registro no histórico. Nada disso é stub na v0.1.
+Do not implement now. Minimum requirements when they are introduced:
 
-## 10. Dependências e cadeia de suprimentos
+- **Sandbox:** explicit opt-in per execution; isolated external backend
+  (VM/dedicated sandbox API), never the host; network off by default; clean
+  snapshot mandatory; timeout and environment kill; report separates dynamic
+  findings from static ones; own threat model and ADR; no execution on the
+  analyst's Windows without isolation.
+- **Quarantine:** explicit command, copy (do not move by default) to a
+  directory with restricted user permissions, name addressable by SHA-256,
+  origin metadata, no execution of the quarantined file, explicit restore
+  operation, history record. None of this is a stub in v0.1.
 
-- `Cargo.lock` commitado; builds com `--locked`. Versões mínimas e MSRV em
+## 10. Dependencies and supply chain
+
+- `Cargo.lock` committed; builds with `--locked`. Minimum versions and MSRV in
   `TECH_STACK.md`.
-- CI executa `cargo deny check` (licenças/avisos/duplicatas) e `cargo audit`
-  quando disponíveis; falha de aviso crítico bloqueia release, não o
-  desenvolvimento local.
-- Build scripts de crates são revisados antes da adoção; LIEF foi adiado
-  justamente porque `lief-build` baixa artefatos nativos durante o build
-  (ADR-0005). YARA-X é Rust puro e traz `wasmtime` transitivo; a versão fica
-  fixada no `Cargo.lock` e avisos são monitorados (ADR-0003).
-- ClamAV é externo (GPL-2.0); o projeto não linka bibliotecas GPL. O
-  executável/servidor do ClamAV é fornecido pelo operador.
+- CI runs `cargo deny check` (licenses/advisories/duplicates) and `cargo audit`
+  when available; a critical advisory failure blocks release, not local
+  development.
+- Crate build scripts are reviewed before adoption; LIEF was postponed
+  precisely because `lief-build` downloads native artifacts during the build
+  (ADR-0005). YARA-X is pure Rust and brings transitive `wasmtime`; the
+  version is pinned in `Cargo.lock` and advisories are monitored (ADR-0003).
+- ClamAV is external (GPL-2.0); the project does not link GPL libraries. The
+  ClamAV executable/server is provided by the operator.
 
-## 11. Relato de vulnerabilidades
+## 11. Vulnerability reporting
 
-Quando o repositório for publicado, usar o canal privado de security advisory
-do repositório (não abrir issue pública com detalhes exploráveis). Até lá,
-registrar o contato em `SECURITY.md` no início da Fase 1.
+When the repository is published, use the repository's private security
+advisory channel (do not open a public issue with exploitable details). Until
+then, record the contact in `SECURITY.md` at the start of Phase 1.
 
-## 12. Critérios de segurança da Fase 1
+## 12. Phase 1 security criteria (implemented)
 
-- Testes cobrem: path traversal, symlink recursivo, arquivo especial, arquivo
-  acima de LIM-001, lote acima de LIM-003, análise truncada, nome/string com
-  ANSI/ESC/CR/NUL, HTML/Markdown injection, SQL injection em filtros de
-  histórico, JSON inválido de motor, timeout de motor.
-- Nenhuma chamada a `Command` no crate na Fase 1 (ClamAV só na Fase 2, com
-  argumentos fixos e amostra por stdin).
-- `grep` de revisão confirma ausência de `unsafe`, `unwrap` em código de
-  produção e segredos no repositório.
+- Tests cover: path traversal, recursive symlink, special file, file above
+  LIM-001, batch above LIM-003, truncated analysis, name/string with
+  ANSI/ESC/CR/NUL, HTML/Markdown injection, SQL injection in history filters,
+  invalid engine JSON, engine timeout.
+- No call to `Command` in the crate in Phase 1 (ClamAV only in Phase 2, with
+  fixed arguments and sample via stdin).
+- No network in the static core except the opt-in VirusTotal SHA-256 lookup
+  implemented per ADR-0012; HashDB is offline and `engines status` makes no
+  network request.
+- Review `grep` confirms absence of `unsafe`, `unwrap` in production code, and
+  secrets in the repository.
+
+## 13. HashDB, VirusTotal, and remaining Phase 2 security criteria
+
+- HashDB: tests cover format validation with line numbers, duplicates, digest
+  determinism, match/non-match, `LIM-013` bounds (64 files, 256 MiB total,
+  5,000,000 unique hashes) → `HASHDB_LIMIT` and incomplete coverage,
+  unreadable/invalid file → `ENGINE_ERROR`, and status
+  `unavailable`/`ready`/`error`; the engine makes no network request.
+- VirusTotal: tests use a local fake HTTP server (loopback only; no real
+  network, no real API key) covering 200 malicious, 200 suspicious, 200 clean,
+  404, 401/403, 429, malformed JSON/missing stats, timeout, missing key,
+  disabled, base URL validation (HTTPS except loopback `http`), response size
+  limit, no upload request, and that the key never appears in output, status,
+  logs, or errors. `engines status` makes no network request and spends no API
+  quota.
+- `rules update` remote tests use a local fake server; HTTPS and SHA-256 are
+  mandatory.
+- Remote ClamAV endpoint sample transfer is documented; the default endpoint is
+  local.
+- No sample bytes are sent by HashDB or VirusTotal; VirusTotal sends only the
+  SHA-256 and API key.
+- HashDB and VirusTotal security tests are implemented and verified in the
+  current build (see `TESTING.md`); the ClamAV, `rules update`, ZIP, script,
+  HTML, and MCP criteria remain for their phases.
