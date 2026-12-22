@@ -91,7 +91,7 @@
 | ADS/device path (Windows) | `file:stream`, `\\.\...` | `E_POLICY_PATH` |
 | Truncated analysis | file > LIM-002 | `ANALYSIS_BYTES_TRUNCATED` limitation, incomplete coverage, consistent verdict |
 | Name with ANSI/ESC/CR/NUL | fixture with hostile name | sanitized text; JSON escapes; no terminal command emitted |
-| HTML injection (Phase 2) | `<script>` in name/string/rule metadata | escaped HTML, no executable tag, CSP present |
+| HTML injection | `<script>`, `<img onerror>`, quotes, `javascript:`, ANSI in rule metadata, evidence, and indicators | escaped HTML, only allowlisted tags/attributes, CSP present (`tests/report_html.rs`, implemented) |
 | Markdown injection | backticks/fences in content | safe outer fence, structure preserved |
 | SQL injection | path/filter with `' OR 1=1 --` | parameterized query; no syntax/execution error |
 | Invalid engine JSON | malformed fake response | `ENGINE_ERROR`, no panic |

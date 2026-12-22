@@ -3,8 +3,8 @@
 > Status (2026-12-21): **Phase 1 is implemented, with the ClamAV, HashDB, and
 > VirusTotal engines, the ZIP analyzer, and the script heuristics**; specs and ADRs are still drafts/proposals pending
 > acceptance. This document describes the architecture as built and the rules
-> the implementation follows; the `mcp` adapter,
-> `rules update`, and HTML rendering are planned for later phases and marked as
+> the implementation follows; the `mcp` adapter and
+> `rules update` are planned for later phases and marked as
 > such.
 
 ## 1. One-sentence view
@@ -76,7 +76,7 @@ The diagram shows the logical layers. The implemented source modules
 | `verdict` | versioned verdict policy and coverage consolidation | `domain` |
 | `pipeline` | per-file analysis orchestration: identify → hash → analyzers → engines → verdict | `analyze`, `config`, `domain`, `engines`, `error`, `security`, `verdict` |
 | `storage` | SQLite: schema, migrations, transactional writes, history queries | `domain`, `error` |
-| `report` | JSON (via serde), Markdown, and text renderers; escaping/sanitization; HTML in Phase 2 | `domain`, `error`, `security` |
+| `report` | JSON (via serde), Markdown, HTML (`report::html`, CSP, no script), and text renderers; escaping/sanitization | `domain`, `error`, `security` |
 | `app` | use cases (scan/batch, hash, history, report, engine status); path walking; composition | `config`, `domain`, `engines`, `error`, `pipeline`, `security`, `storage`, `verdict` |
 | `cli` | clap definition, error → exit code mapping, stdout rendering, atomic `--output` | `app`, `config`, `domain`, `error`, `report`, `security` |
 | `mcp` | **Phase 3, not implemented:** `rmcp` server, root validation, calls via `spawn_blocking`, scan serialization | `app`, `security` |

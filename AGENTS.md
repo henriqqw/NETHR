@@ -10,7 +10,7 @@ Status as of 2026-12-21: **Phase 1 completed, plus the ClamAV, HashDB, and
 VirusTotal engines, the read-only ZIP analyzer, and the script heuristics**
 (see `ROADMAP.md`). The CLI commands `scan`/`analyze`,
 `hash`, `history`, `report`, and `engines status` exist; tests pass on Windows
-and Linux, and CI runs both (`TESTING.md` §9). HTML, `rules update`,
+and Linux, and CI runs both (`TESTING.md` §9). `rules update`,
 MCP, and scanning of ZIP entry content do **not** exist yet; do not claim them before
 implementing them. The next work is the rest of Phase 2.
 

@@ -18,7 +18,7 @@ JSON and planned MCP integration.
 > installed, so that optional test reported `SKIPPED:`. CI runs on Windows and
 > Linux; its first run on `main` passed (run 50880078395, 13m11s), and the
 > ClamAV run passed (run 50899562154, 2m37s). Details in
-> [TESTING.md](TESTING.md) §9. HTML, `rules update`, and MCP remain planned.
+> [TESTING.md](TESTING.md) §9. `rules update` and MCP remain planned.
 
 ## What NETHR is
 
@@ -31,7 +31,8 @@ JSON and planned MCP integration.
   in-memory integrity verification; nothing is extracted), and conservative
   script heuristics (PowerShell encoded commands and download cradles,
   `curl | sh`, JavaScript/Python eval of decoded data, long base64 blobs).
-  **Planned (Phase 2):** `rules update` and HTML.
+  Self-contained HTML reports (`scan`/`report --format html`) with a strict
+  CSP and no script. **Planned (Phase 2):** `rules update`.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
 - **AI-native (planned, Phase 3):** MCP (stdio) server with typed tools so
@@ -111,7 +112,7 @@ Full contract (flags, JSON, errors, exit codes):
 input → path/limits policy → content-based identification → hashes
         → static analyzers (PE/ELF/ZIP/scripts/strings/indicators; later documents)
         → engines (YARA-X, ClamAV, HashDB, VirusTotal)
-        → verdict + coverage → SQLite (snapshot) → JSON/Markdown/text (HTML later)
+        → verdict + coverage → SQLite (snapshot) → JSON/Markdown/HTML/text
 ```
 
 A single Rust crate (lib + bin), synchronous core, a thin CLI adapter, and a
@@ -154,7 +155,7 @@ tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
 together with the mandatory HashDB, VirusTotal, and external ClamAV engines,
 and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
 are verified without a real ClamAV installation. Next: the rest of Phase 2
-(`rules update`, HTML), Phase 3 (MCP), Phase 4
+(`rules update`), Phase 3 (MCP), Phase 4
 (documents/LIEF), and Phase 5 (sandbox/quarantine). Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 

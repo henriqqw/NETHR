@@ -3,8 +3,8 @@
 Status as of 2026-12-21: **Gate G0 passed; Phase 1 completed (all
 `specs/001` §11 exit criteria verified on Windows and Linux); the ClamAV,
 HashDB, and VirusTotal engines, the ZIP analyzer, and the script heuristics
-from Phase 2 are implemented early. Next: the rest of Phase 2 (HTML report,
-`rules update`).** Phase 0 (specification) is complete as a draft. No dates; each
+from Phase 2 are implemented early. The HTML report is done. Next: the rest of
+Phase 2 (`rules update`).** Phase 0 (specification) is complete as a draft. No dates; each
 phase ends with verifiable criteria and starts only after the previous one is
 accepted.
 
@@ -135,7 +135,8 @@ planned):
 5. **Done.** Conservative, tested script heuristics (PowerShell, JavaScript,
    Python, shell; applied to every `script.*` format) in
    `src/analyze/script.rs` and `tests/analyzer_script.rs` (spec 002 §5.4).
-6. Self-contained HTML report with CSP and escaping.
+6. **Done.** Self-contained HTML report with CSP and escaping
+   (`src/report/html.rs`, `tests/report_html.rs`; spec 005 §4.3).
 7. `rules update` local (DIR) and remote (HTTPS + SHA-256 + safe ZIP),
    versioned/atomic installation, retention of 3 sets, `rule_sets`.
 8. **Done.** Indicator extraction (URL/IPv4/Windows and Unix paths) with

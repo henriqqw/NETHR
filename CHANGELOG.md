@@ -82,6 +82,13 @@ The project has no release yet; the version follows SemVer when published.
   `script:generic.base64_blob` (`low`, 512-character threshold). Rules run
   line by line, skip line comments, and never evaluate the script. Scripts no
   longer report `FORMAT_ANALYZER_UNAVAILABLE`.
+- Self-contained HTML report (spec 005 §4.3): `scan --format html` and
+  `report --format html`, strict CSP meta, `no-referrer`, no script, link, or
+  external resource; every sample-derived value escaped, control characters
+  replaced, and the `javascript:` scheme neutralized. Other commands reject
+  `html` with `E_USAGE`.
+- `scan` accepts `-r` as the short form of `--recursive`, as spec 003
+  already documented.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -112,7 +119,7 @@ The project has no release yet; the version follows SemVer when published.
   verified against fake protocol servers and a fake `clamscan`; a real ClamAV
   was not installed, so the optional real test reported `SKIPPED:`. Real
   VirusTotal requests are not verified.
-- HTML, `rules update`, and MCP are not implemented yet.
+- `rules update` and MCP are not implemented yet.
   ZIP entry content is not scanned by the engines (Phase 4).
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
