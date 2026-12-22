@@ -65,7 +65,7 @@ The project has no release yet; the version follows SemVer when published.
   probe and selection behavior, and an optional real-EICAR test gated by
   `NETHR_TEST_CLAMAV=1` (requires a local ClamAV; Docker not automated).
 - Test suite covering the CLI contract, engines, and the security matrix:
-  139 tests on Windows, 142 on Linux; results in `TESTING.md` §9.
+  154 tests on Windows, 157 on Linux; results in `TESTING.md` §9.
 - Read-only ZIP analyzer (FR-015, ADR-0010 accepted): lists entries from the
   central directory with `metadata.zip`, applies the LIM-009 guards in order
   (declared entry count before parsing, entry size, ratio from 1 MiB up,
@@ -75,6 +75,13 @@ The project has no release yet; the version follows SemVer when published.
   `zip:archive_limit` (+ `ARCHIVE_LIMIT`), `zip:entry_integrity`,
   `zip:malformed_archive`. `metadata.zip` is additive; `schema_version` is
   unchanged.
+- Script heuristics (FR-016, spec 002 §5.4) for every `script.*` format:
+  `script:powershell.encoded_command`, `script:powershell.download_cradle`,
+  `script:shell.curl_pipe`, `script:javascript.eval_decode`,
+  `script:python.exec_decode` (all `medium`), and
+  `script:generic.base64_blob` (`low`, 512-character threshold). Rules run
+  line by line, skip line comments, and never evaluate the script. Scripts no
+  longer report `FORMAT_ANALYZER_UNAVAILABLE`.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -105,7 +112,7 @@ The project has no release yet; the version follows SemVer when published.
   verified against fake protocol servers and a fake `clamscan`; a real ClamAV
   was not installed, so the optional real test reported `SKIPPED:`. Real
   VirusTotal requests are not verified.
-- Script heuristics, HTML, `rules update`, and MCP are not implemented yet.
+- HTML, `rules update`, and MCP are not implemented yet.
   ZIP entry content is not scanned by the engines (Phase 4).
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`

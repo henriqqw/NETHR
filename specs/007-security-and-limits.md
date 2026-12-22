@@ -316,4 +316,5 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
   SHA-256 and API key.
 - HashDB, VirusTotal, and ClamAV security tests are implemented and verified in
   the current build (see `TESTING.md`), and so are the ZIP analyzer guards
-  (`tests/analyzer_zip.rs`); `rules update`, script, HTML, and MCP criteria remain for their phases or planned deliverables.
+  (`tests/analyzer_zip.rs`) and the script heuristics
+  (`tests/analyzer_script.rs`); `rules update`, HTML, and MCP criteria remain for their phases or planned deliverables.

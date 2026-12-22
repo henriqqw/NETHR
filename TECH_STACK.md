@@ -40,7 +40,7 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `sha1` | 0.11.0 | MIT/Apache-2.0 | 1 | Streaming SHA-1 (compatibility) |
 | `md-5` | 0.11.0 | MIT/Apache-2.0 | 1 | Streaming MD5 (compatibility) |
 | `hex` | 0.4.3 | MIT/Apache-2.0 | 1 | Hexadecimal encoding of digests |
-| `regex` | 1.13.2 | MIT/Apache-2.0 | 1 | Indicator extraction and script heuristics (Phase 2); fixed patterns in code |
+| `regex` | 1.13.2 | MIT/Apache-2.0 | 1 | Indicator extraction and script heuristics (in use); fixed patterns in code |
 | `thiserror` | 2.0.21 | MIT/Apache-2.0 | 1 | Typed errors in the core; no `anyhow` in the library |
 | `tracing` | 0.1.45 | MIT | 1 | Structured logging to stderr |
 | `tracing-subscriber` | 0.3.24 | MIT | 1 | Log formatting/filtering |

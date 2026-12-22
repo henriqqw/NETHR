@@ -1,9 +1,9 @@
 # NETHR — Architecture
 
 > Status (2026-12-21): **Phase 1 is implemented, with the ClamAV, HashDB, and
-> VirusTotal engines and the ZIP analyzer**; specs and ADRs are still drafts/proposals pending
+> VirusTotal engines, the ZIP analyzer, and the script heuristics**; specs and ADRs are still drafts/proposals pending
 > acceptance. This document describes the architecture as built and the rules
-> the implementation follows; the `mcp` adapter, the script analyzer,
+> the implementation follows; the `mcp` adapter,
 > `rules update`, and HTML rendering are planned for later phases and marked as
 > such.
 
@@ -71,7 +71,7 @@ The diagram shows the logical layers. The implemented source modules
 | `domain` | pure types and contract enums (`Finding`, `Severity`, `Verdict`, `AnalysisReport`, `EngineStatus`, …); no I/O | `error` |
 | `security` | path policy (ADS/device paths), terminal sanitization, file guards | `error` |
 | `config` | TOML, env, defaults, home resolution, limits; unknown-key validation | `error` |
-| `analyze` | format identification, strings, indicators, PE/ELF/ZIP analyzers (`identify`, `strings`, `indicators`, `pe`, `elf`, `zip`); script/documents in later phases | `config`, `domain`, `security` |
+| `analyze` | format identification, strings, indicators, PE/ELF/ZIP/script analyzers (`identify`, `strings`, `indicators`, `pe`, `elf`, `zip`, `script`); documents in later phases | `config`, `domain`, `security` |
 | `engines` | engine selection/status + YARA-X (`yara`), ClamAV (`clamav`), HashDB (`hashdb`), VirusTotal (`virustotal`) | `config`, `domain`, `error`, `security` |
 | `verdict` | versioned verdict policy and coverage consolidation | `domain` |
 | `pipeline` | per-file analysis orchestration: identify → hash → analyzers → engines → verdict | `analyze`, `config`, `domain`, `engines`, `error`, `security`, `verdict` |
