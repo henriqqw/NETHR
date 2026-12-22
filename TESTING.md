@@ -209,6 +209,34 @@ are in §9 below.
 
 ## 9. Recorded results
 
+### 2026-12-22 — Phase 4 documents and ZIP entry scanning (spec 002 §5.7–§5.10)
+
+Code: commits `e168c95` (analyzers, pipeline, `tests/analyzer_documents.rs`)
+and `920dc70` (docs, rustfmt of the test file).
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 (`920dc70`) |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 (exit 1 on `e168c95`, fixed in `920dc70`) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **199 passed**, 0 failed (78 unit + 121 integration) | **202 passed**, 0 failed (77 unit + 125 integration), with `NETHR_REQUIRE_EICAR=1` |
+| `tests/analyzer_documents.rs` | 7 passed | 7 passed |
+| `cargo build --release --locked` | exit 0; `nethr.exe` 36,881,920 bytes | — |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo deny check` | exit 0 (advisories, bans, licenses, sources ok) | — |
+| `cargo audit` | exit 0 (378 crate dependencies, unchanged) | — |
+
+Release-binary smoke test: a synthetic 67-byte PDF with `/OpenAction` and
+`/J#61vaScript` → `suspicious`, complete coverage, findings
+`document:pdf.javascript`, `document:pdf.name_obfuscation`, and
+`document:pdf.auto_action`.
+
+Not verified: real-world Office/PDF samples (no corpus in the repository,
+ROADMAP Phase 4 item 5), and OOXML parts over 8 MiB with real data (only the
+size check is tested). The MS-OVBA unit fixture is the decompression example
+reconstructed for the test, and it passes with the expected output; the
+synthetic OLE fixtures use literal-only compression, so copy tokens are
+covered only by that unit test.
+
 ### 2026-12-22 — MCP stdio server (spec 006, ADR-0009)
 
 Code: commit `d47893f` (`src/mcp.rs`, `RootPolicy` in `src/security.rs`,
