@@ -1,9 +1,11 @@
 # NETHR — Architecture
 
-> Status (2026-12-21): **Phase 1 is implemented, with the ClamAV, HashDB, and
+> Status (2026-12-22): **Phase 1 is implemented, with the ClamAV, HashDB, and
 > VirusTotal engines, the ZIP analyzer, the script heuristics, the HTML
-> report, `rules update` (`src/rules.rs`), and the MCP stdio adapter
-> (`src/mcp.rs`)**; specs and ADRs are still drafts/proposals pending
+> report, `rules update` (`src/rules.rs`), the MCP stdio adapter
+> (`src/mcp.rs`), and the Phase 4 document analyzers (`pdf`, `ole`, `ooxml`)
+> with in-memory ZIP entry scanning**. Quarantine and the sandbox (spec 008,
+> ADR-0015) are proposed and not implemented; specs and ADRs are still drafts/proposals pending
 > acceptance unless marked accepted. This document describes the
 > architecture as built and the rules the implementation follows.
 
@@ -71,7 +73,7 @@ The diagram shows the logical layers. The implemented source modules
 | `domain` | pure types and contract enums (`Finding`, `Severity`, `Verdict`, `AnalysisReport`, `EngineStatus`, …); no I/O | `error` |
 | `security` | path policy (ADS/device paths), terminal sanitization, file guards | `error` |
 | `config` | TOML, env, defaults, home resolution, limits; unknown-key validation | `error` |
-| `analyze` | format identification, strings, indicators, PE/ELF/ZIP/script analyzers (`identify`, `strings`, `indicators`, `pe`, `elf`, `zip`, `script`); documents in later phases | `config`, `domain`, `security` |
+| `analyze` | format identification, strings, indicators, PE/ELF/ZIP/script analyzers (`identify`, `strings`, `indicators`, `pe`, `elf`, `zip`, `script`), and document analyzers (`document` shared collector, `pdf`, `ole`, `ooxml`) | `config`, `domain`, `security` |
 | `engines` | engine selection/status + YARA-X (`yara`), ClamAV (`clamav`), HashDB (`hashdb`), VirusTotal (`virustotal`) | `config`, `domain`, `error`, `security` |
 | `verdict` | versioned verdict policy and coverage consolidation | `domain` |
 | `pipeline` | per-file analysis orchestration: identify → hash → analyzers → engines → verdict | `analyze`, `config`, `domain`, `engines`, `error`, `security`, `verdict` |
@@ -97,6 +99,10 @@ input (path)
   → analysis::identify (content, not extension)
   → analysis::hash (SHA-256/SHA-1/MD5 streaming)
   → analysis::analyzers[format] (reads up to LIM-002 bytes)
+      zip → ooxml (when [Content_Types].xml is listed)
+          → zip-entries: each eligible entry decompressed in memory
+            (LIM-002 total) → script/pdf/ole + YARA-X + HashDB,
+            keys suffixed #entry:<index>
   → engines::selected (YARA-X, ClamAV, HashDB, VirusTotal)
   → verdict::consolidate (findings + coverage → verdict + reasons)
   → storage::save (single transaction; JSON snapshot + indexes)   [unless --no-store]

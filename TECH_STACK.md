@@ -50,6 +50,8 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `directories` | 6.0.0 | MIT/Apache-2.0 | 1 | Per-platform local data directory |
 | `schemars` | 1.2.3 | MIT | 3 (in use) | JSON Schema derived from the MCP tool input types; required by `rmcp`'s `server` feature anyway |
 | `zip` | 9.10.0, `default-features = false`, feature `deflate-flate2-zlib-rs` | MIT | 2 (in use) | ZIP listing and in-memory verification without extraction (ADR-0010); already a transitive dependency, so it added no package to `Cargo.lock` |
+| `cfb` | 0.14.0 | MIT | 4 (in use) | OLE compound file reader for VBA projects and streams (spec 002 §5.8); pure Rust, no `unsafe` needed by NETHR; already a transitive dependency of `infer`, so no new package in `Cargo.lock` |
+| `flate2` | 1.1.11, `default-features = false`, feature `zlib-rs` | MIT OR Apache-2.0 | 4 (in use) | FlateDecode of PDF object streams in memory with a byte budget (spec 002 §5.7); same backend `zip` already uses; already transitive, so no new package in `Cargo.lock` |
 | `ureq` | 3.6.0 | MIT/Apache-2.0 | 1 (VirusTotal) / 2 (`rules update`) | Blocking HTTPS for `rules update --from URL` and the VirusTotal SHA-256 lookup; no tokio in the core |
 | `rmcp` | 3.16.0, `default-features = false`, features `server`, `macros`, `transport-io` | Apache-2.0 | 3 (in use) | Official Rust MCP SDK (ADR-0009); the default features would pull `chrono` back (ADR-0013); MSRV 1.88 |
 | `tokio` | 1.55.0, `default-features = false`, features `rt`, `macros`, `io-std`, `sync`, `time` | MIT | 3 (in use) | Current-thread runtime for the MCP server only; blocking work runs on its blocking pool; MSRV 1.85 |
@@ -101,7 +103,7 @@ External verification tools (not crate dependencies):
 
 | Technology | Evaluated version | Reason |
 |---|---|---|
-| `lief` (official Rust bindings) | 1.0.0 (Apache-2.0, MSRV 1.85) | `lief-ffi`/`lief-build` download native artifacts over the network at build time; heavy native C++; unnecessary for v0.1. Spike in Phase 4 (ADR-0005) |
+| `lief` (official Rust bindings) | 1.0.0 (Apache-2.0, MSRV 1.85) | `lief-build` 1.0.0 depends on `reqwest` and `zip` to download and unpack native artifacts at build time (outside `Cargo.lock` checksums); FFI C++ parser for hostile input; no required field missing from goblin. Not adopted (ADR-0014) |
 | `object` | 0.41.1 | unified parser; overlaps goblin without a concrete case; re-evaluate if needed |
 | `pelite` | 0.10.0 | PE only; does not cover ELF |
 | `clamav-client` | 2.3.0 | small protocol; an in-house implementation gives timeout/limit control without a dependency (ADR-0004) |

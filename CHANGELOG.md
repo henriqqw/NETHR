@@ -111,6 +111,35 @@ The project has no release yet; the version follows SemVer when published.
   results set `_meta["nethr.untrusted_content"]`. New dependencies: `rmcp`
   3.16.0 (no default features), `tokio` 1.55.0 (current-thread), and
   `schemars` 1.2.3; `Cargo.lock` grows from 354 to 378 packages.
+- Phase 4 document analyzers (FR-021, spec 002 §5.7–§5.9):
+  - PDF (`pdf` check): JavaScript, Launch, auto-actions, embedded files,
+    RichMedia/XFA, and encryption, found in raw bytes and in FlateDecode
+    object streams decoded in memory; `#xx`-escaped names are decoded and
+    reported as `document:pdf.name_obfuscation`. Undecodable streams →
+    `PDF_STREAM_LIMIT`.
+  - OLE (`ole` check): VBA projects with MS-OVBA source decompression;
+    `document:vba.macros`, `.autoexec`, `.suspicious_call` (comment lines
+    skipped); embedded `Ole10Native` packages; `EncryptedPackage`;
+    malformed compound files → `document:ole.malformed` + `FORMAT_MALFORMED`;
+    unreadable module source → `VBA_SOURCE_UNREADABLE`.
+  - OOXML (`ooxml` check on ZIPs with `[Content_Types].xml`):
+    `vbaProject.bin` through the OLE analyzer, external template/OLE/frame/
+    subdocument relationships, DDE fields, ActiveX, and OLE embeddings; parts
+    over 8 MiB → `OOXML_PART_LIMIT`.
+  - PDF and OLE files no longer report `FORMAT_ANALYZER_UNAVAILABLE`.
+- In-memory ZIP entry scanning (`zip-entries` check, spec 002 §5.10,
+  ADR-0010 note): eligible entries are decompressed in memory within LIM-002
+  and analyzed with the script/document analyzers, YARA-X, and HashDB;
+  findings are keyed `<key>#entry:<index>` with an `archive_entry` evidence
+  item first. Entries over budget → `ARCHIVE_ENTRIES_NOT_SCANNED`; read or
+  engine errors → `ARCHIVE_ENTRY_ERROR`. ClamAV and VirusTotal do not run per
+  entry; depth is 1.
+- `cfb` 0.14.0 and `flate2` 1.1.11 (`zlib-rs`) are direct dependencies;
+  both were already in `Cargo.lock` (378 packages, unchanged).
+- ADR-0014: LIEF evaluated from crate metadata and not adopted; goblin stays.
+- Phase 5 proposal: `specs/008-sandbox-and-quarantine.md` and ADR-0015
+  (external sandbox adapter, local quarantine, threat model). Proposed only;
+  no code.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -141,7 +170,7 @@ The project has no release yet; the version follows SemVer when published.
   verified against fake protocol servers and a fake `clamscan`; a real ClamAV
   was not installed, so the optional real test reported `SKIPPED:`. Real
   VirusTotal requests are not verified.
-  ZIP entry content is not scanned by the engines (Phase 4).
+  ZIP entry content was not scanned by the engines until Phase 4.
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
   now validates the crate license instead of ignoring it.

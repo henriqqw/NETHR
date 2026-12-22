@@ -7,7 +7,7 @@ Status: draft for approval · Document version: 0.1 · Date: 2026-12-21
 | Asset | Threat | Control |
 |---|---|---|
 | Analyst host | Accidental sample execution | NETHR never executes the sample; no shell, no `Command` with sample data; ClamAV receives the sample via stdin/stream, not via a path argument |
-| Analyst host | Parser exploitation (PE/ELF/ZIP/PDF) | Safe Rust parsers (no `unsafe` in the crate), byte/entry limits, malformed inputs treated as errors, truncation tests/future fuzzing |
+| Analyst host | Parser exploitation (PE/ELF/ZIP/PDF/OLE/OOXML) | Safe Rust parsers (no `unsafe` in the crate), byte/entry limits, malformed inputs treated as errors, truncation tests/future fuzzing |
 | Analyst host | Excessive memory/CPU/disk consumption | `LIM-xxx` active by default, streaming for hash/ClamAV, limited reads for analyzers, per-engine timeout, maximum files |
 | Analyst host | Archive bomb / path traversal | ZIP never extracted to disk in v0.1; size/ratio/entry guards; relative names without `..`, absolute paths, or symlinks when extraction is present |
 | Analyst host | Terminal injection | Sanitization of control characters (C0/C1/ESC/ANSI/NUL) in all textual output; JSON escaped by `serde_json` |
@@ -239,7 +239,8 @@ max_report_bytes = 1048576
 
 ## 9. Quarantine and dynamic sandbox (Phase 5, not v0.1)
 
-Do not implement now. Minimum requirements when they are introduced:
+Do not implement now. The proposal is `specs/008-sandbox-and-quarantine.md`
+(ADR-0015, proposed). Minimum requirements when they are introduced:
 
 - **Sandbox:** explicit opt-in per execution; isolated external backend
   (VM/dedicated sandbox API), never the host; network off by default; clean

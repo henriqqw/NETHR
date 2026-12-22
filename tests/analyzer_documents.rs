@@ -17,7 +17,13 @@ fn scan(home: &Path, sample: &Path, extra: &[&str]) -> Value {
     let sample = path_str(sample);
     args.push(&sample);
     let out = nethr(home, &args);
-    assert_eq!(out.status.code(), Some(0), "stdout: {} stderr: {}", stdout(&out), stderr(&out));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout: {} stderr: {}",
+        stdout(&out),
+        stderr(&out)
+    );
     parse_stdout(&out)["data"]["analyses"][0].clone()
 }
 

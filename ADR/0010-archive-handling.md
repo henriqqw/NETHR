@@ -36,6 +36,13 @@ a file manager.
   escaping a directory.
 - v0.1 cannot "open and scan" internal attachments automatically; that is
   explicitly Phase 4.
+
+Implementation note (2026-12-22, Phase 4): entry content is now scanned in
+memory, never extracted to disk (spec 002 §5.10). Only when the listing had
+no guard trip; eligible entries only (regular, unencrypted, verified, within
+the per-entry limit); total decompressed bytes bounded by LIM-002; depth 1.
+YARA-X, HashDB, and the script/document analyzers run per entry, but ClamAV
+and VirusTotal do not.
 - ZIP parsing is an attack surface; mitigated by safe Rust, limits, and tests
   with malformed ZIPs.
 

@@ -16,6 +16,7 @@ decision gets an ADR in `ADR/`.
 | [005](005-storage-and-reports.md) | Persistence, history, and reports | Draft for approval |
 | [006](006-mcp-contract.md) | MCP server and tools | Draft for approval |
 | [007](007-security-and-limits.md) | Security, limits, and threat model | Draft for approval |
+| [008](008-sandbox-and-quarantine.md) | Quarantine and opt-in dynamic sandbox (Phase 5) | Proposed, not implemented |
 
 Gate G0 passed 2026-12-21; Phase 1 is completed (exit criteria verified on
 Windows and Linux) and the HashDB/VirusTotal engines are implemented. Specs

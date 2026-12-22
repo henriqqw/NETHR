@@ -172,8 +172,10 @@ tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
 together with the mandatory HashDB, VirusTotal, and external ClamAV engines,
 and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
 are verified without a real ClamAV installation. Phase 2 is implemented.
-Phase 3 (MCP stdio server) is implemented. Next: Phase 4
-(documents/LIEF), and Phase 5 (sandbox/quarantine). Details and criteria in
+Phase 3 (MCP stdio server) is implemented. Phase 4 is implemented for
+documents (PDF, OLE/VBA, OOXML) and in-memory scanning of ZIP entries; LIEF
+was evaluated and not adopted (ADR-0014). Phase 5 (sandbox/quarantine) is
+specified (spec 008, ADR-0015) and awaits approval; it is not implemented. Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 
 ## License

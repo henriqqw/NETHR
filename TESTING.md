@@ -46,6 +46,8 @@
 | Script heuristics | positive and negative case per rule, comment skipping per format, cross-language match (batch, Python), plain text not analyzed, evidence truncation/sanitization/cap, decode window, byte offsets | `src/analyze/script.rs` unit tests + `tests/analyzer_script.rs` (implemented) |
 | Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (`tests/rules_update.rs`) |
 | MCP | client starts `nethr mcp serve`, lists/calls tools, checks input schemas, roots, errors, clean stdout, concurrency, EOF | integration (`tests/mcp_server.rs`) |
+| Document analyzers | PDF names raw, `#xx`-escaped, and inside FlateDecode object streams; unsupported/corrupt stream filter → `PDF_STREAM_LIMIT`; OLE VBA macros/auto-exec/suspicious calls (comment lines skipped), embedded and encrypted packages, malformed compound file, unreadable module source → `VBA_SOURCE_UNREADABLE`; OOXML `vbaProject.bin`, remote template vs ordinary hyperlink, DDE field, ActiveX, OLE embeddings; MS-OVBA decompression example and bad containers | `src/analyze/{pdf,ole,ooxml}.rs` unit tests + `tests/analyzer_documents.rs` (implemented) |
+| ZIP entry scanning | YARA-X, HashDB, and script findings per entry with `#entry:<index>` keys and entry-relative offsets; `--engines none` disables engines per entry; nothing written to disk; LIM-002 budget → `ARCHIVE_ENTRIES_NOT_SCANNED`; a LIM-009 guard trip disables entry scanning | `tests/analyzer_documents.rs` (implemented) |
 | Contract regression | accidental changes to JSON, exit codes, tool names | CI |
 
 ## 3. Fixtures
@@ -72,6 +74,13 @@
   duplicates, invalid lines, over-limit file counts/bytes/unique hashes).
 - **VirusTotal:** local fake HTTP server fixtures only; no real API key or
   external request.
+- **Documents:** PDFs written as bytes at runtime (object streams compressed
+  with `flate2`); OLE files built with `cfb::CompoundFile::create`, with a VBA
+  `dir` stream and modules in literal-only MS-OVBA containers; OOXML packages
+  built with the `zip` writer. The VBA and DDE text is inert. The DDE fixture
+  deliberately names no real executable: on Windows, Defender blocked a
+  fixture that named `cmd.exe` (`os error 225`). No document file is
+  committed.
 - **Hostile content:** names/strings with `<script>`, `"`, `'`, `` ` ``, `|`,
   `\x1b[31m`, `\r`, `\0`, invalid UTF-16, non-UTF8.
 - Fixtures that need a file live in `fixtures/` or are generated in

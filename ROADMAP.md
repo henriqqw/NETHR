@@ -5,7 +5,9 @@ Status as of 2026-12-21: **Gate G0 passed; Phase 1 completed (all
 HashDB, and VirusTotal engines, the ZIP analyzer, and the script heuristics
 from Phase 2 are implemented early. The HTML report and `rules update` are
 done, completing the Phase 2 items. Phase 3 (MCP stdio server) is implemented.
-Next: Phase 4.** Phase 0 (specification) is complete as a draft. No dates; each
+Phase 4 items 1–3 are done (documents, ZIP entry scanning, LIEF decision);
+items 4–5 wait for a real case or corpus. Phase 5 is specified and awaits
+approval.** Phase 0 (specification) is complete as a draft. No dates; each
 phase ends with verifiable criteria and starts only after the previous one is
 accepted.
 
@@ -205,6 +207,19 @@ Possible deliverables, each with its own spec before coding:
 Exit criterion: defined by each deliverable's spec; none enters without
 malformed-input/limit tests and documentation.
 
+Status (2026-12-22):
+
+- Items 1 and 2 are **implemented** (spec 002 §5.7–§5.10,
+  `tests/analyzer_documents.rs`): PDF, OLE/VBA, and OOXML analyzers, plus
+  in-memory scanning of ZIP entries (depth 1; script/document analyzers,
+  YARA-X, HashDB; not ClamAV/VirusTotal/PE/ELF per entry).
+- Item 3 is **decided**: LIEF is not adopted, and goblin stays (ADR-0014).
+- Item 4 is **pending**: there is no real case for multiple origins yet;
+  `rules update` keeps three sets, and the previous one can be reinstalled
+  from its source.
+- Item 5 is **pending**: there is no labeled corpus in the project, so
+  heuristic severities are uncalibrated, and the reports say so.
+
 ## Phase 5 — Opt-in dynamic sandbox and quarantine · XL
 
 Only with a dedicated ADR + threat model and isolated operation already
@@ -219,6 +234,10 @@ available:
 
 Exit criterion: spec and ADR approved; none of this exists as a stub before the
 phase.
+
+Status (2026-12-22): `specs/008-sandbox-and-quarantine.md` and ADR-0015
+(threat model) are written as **proposed**. Implementation waits for their
+approval and for the backend choice (spec 008 §6).
 
 ## Sequencing risks
 

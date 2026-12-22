@@ -22,6 +22,8 @@ Possible statuses: `proposed`, `accepted`, `superseded by ADR-xxxx`,
 | [0011](0011-config-and-paths.md) | Home, TOML configuration, and atomic writes | proposed |
 | [0012](0012-hashdb-and-virustotal.md) | Mandatory local HashDB and opt-in VirusTotal SHA-256 lookup | accepted |
 | [0013](0013-time-and-yara-x-proto-code.md) | Use `time` and YARA-X committed proto code; remove `chrono` | accepted |
+| [0014](0014-lief-spike-not-adopted.md) | LIEF spike: not adopted; goblin stays | accepted |
+| [0015](0015-sandbox-adapter-and-quarantine.md) | External sandbox adapter and local quarantine, with threat model | proposed |
 
 ## Template
 
