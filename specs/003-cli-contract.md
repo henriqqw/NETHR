@@ -181,15 +181,17 @@ nethr rules update --from <DIR|URL> [--sha256 <HEX>] [--format json]
   `already_installed` (`true` when the set existed and only the pointer
   changed). Text: one line per field. Exit 0 on success.
 
-### 3.7 `nethr mcp` (Phase 3)
+### 3.7 `nethr mcp` (Phase 3; implemented)
 
 ```
 nethr mcp serve [--transport stdio] [--allow-root <DIR>]...
                [--allow-mutations]
 ```
 
-- `stdio` is the initial transport. `--allow-root` may repeat and is required
-  for tools that read paths.
+- `stdio` is the only transport (default); any other `--transport` value is
+  `E_USAGE`. `--allow-root` may repeat and is required (without it the server
+  refuses to start with `E_USAGE`, exit 2). Startup errors are written to
+  stderr as text even with `--format json`, which `mcp serve` rejects.
 - `--allow-mutations` enables tools that change state (e.g.,
   `nethr_rules_update`); default off.
 - No log goes to stdout (stdout is the protocol).

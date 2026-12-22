@@ -2,10 +2,10 @@
 
 > Status (2026-12-21): **Phase 1 is implemented, with the ClamAV, HashDB, and
 > VirusTotal engines, the ZIP analyzer, the script heuristics, the HTML
-> report, and `rules update` (`src/rules.rs`)**; specs and ADRs are still
-> drafts/proposals pending acceptance. This document describes the
-> architecture as built and the rules the implementation follows; the `mcp`
-> adapter is planned for Phase 3 and marked as such.
+> report, `rules update` (`src/rules.rs`), and the MCP stdio adapter
+> (`src/mcp.rs`)**; specs and ADRs are still drafts/proposals pending
+> acceptance unless marked accepted. This document describes the
+> architecture as built and the rules the implementation follows.
 
 ## 1. One-sentence view
 
@@ -79,7 +79,7 @@ The diagram shows the logical layers. The implemented source modules
 | `report` | JSON (via serde), Markdown, HTML (`report::html`, CSP, no script), and text renderers; escaping/sanitization | `domain`, `error`, `security` |
 | `app` | use cases (scan/batch, hash, history, report, engine status); path walking; composition | `config`, `domain`, `engines`, `error`, `pipeline`, `security`, `storage`, `verdict` |
 | `cli` | clap definition, error → exit code mapping, stdout rendering, atomic `--output` | `app`, `config`, `domain`, `error`, `report`, `security` |
-| `mcp` | **Phase 3, not implemented:** `rmcp` server, root validation, calls via `spawn_blocking`, scan serialization | `app`, `security` |
+| `mcp` | `rmcp` stdio server (`src/mcp.rs`): tool catalog and input types, root confinement via `security::RootPolicy`, every core call via `spawn_blocking`, scans and rule updates serialized by an async mutex | `app`, `config`, `domain`, `error`, `report`, `security` |
 
 Dependency rules:
 

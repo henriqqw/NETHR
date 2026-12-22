@@ -321,5 +321,6 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
   the current build (see `TESTING.md`), and so are the ZIP analyzer guards
   (`tests/analyzer_zip.rs`) and the script heuristics
   (`tests/analyzer_script.rs`), the HTML report (`tests/report_html.rs`),
-  and `rules update` (`tests/rules_update.rs`); MCP criteria remain for
-  Phase 3.
+  `rules update` (`tests/rules_update.rs`), and the MCP server
+  (`tests/mcp_server.rs`: roots, `..`, ADS, device paths, escaping symlink,
+  mutation gate, clean stdout).

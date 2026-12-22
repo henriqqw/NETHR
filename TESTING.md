@@ -45,7 +45,7 @@
 | ZIP analyzer | listing, traversal names, symlink, encryption flag, ratio bomb, entry/total/count limits, understated header size, truncated archive, central directory past the LIM-002 buffer | `src/analyze/zip.rs` unit tests + `tests/analyzer_zip.rs` (implemented) |
 | Script heuristics | positive and negative case per rule, comment skipping per format, cross-language match (batch, Python), plain text not analyzed, evidence truncation/sanitization/cap, decode window, byte offsets | `src/analyze/script.rs` unit tests + `tests/analyzer_script.rs` (implemented) |
 | Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (`tests/rules_update.rs`) |
-| MCP | real client starts `nethr mcp serve`, lists/calls tools, validates JSON Schema, roots, errors, clean stdout, EOF | integration (Phase 3) |
+| MCP | client starts `nethr mcp serve`, lists/calls tools, checks input schemas, roots, errors, clean stdout, concurrency, EOF | integration (`tests/mcp_server.rs`) |
 | Contract regression | accidental changes to JSON, exit codes, tool names | CI |
 
 ## 3. Fixtures
@@ -199,6 +199,40 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-22 — MCP stdio server (spec 006, ADR-0009)
+
+Code: commit `d47893f` (`src/mcp.rs`, `RootPolicy` in `src/security.rs`,
+`tests/mcp_server.rs`), plus a follow-up adding `--transport stdio` (spec 003
+§3.7) and its startup test.
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **185 passed**, 0 failed (71 unit + 114 integration) | **188 passed**, 0 failed (70 unit + 118 integration), with `NETHR_REQUIRE_EICAR=1` |
+| `tests/mcp_server.rs` | 7 passed; symlink-escape case `SKIPPED:` (no symlink privilege) | 7 passed; symlink-escape case run (mandatory on Unix) |
+| `cargo build --release --locked` | exit 0; `nethr.exe` 36,699,136 bytes (was 32,865,280) | — |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo deny check` 0.22.3 | exit 0 (duplicate-version warnings only) | — |
+| `cargo audit` | exit 0 (378 crate dependencies) | — |
+
+The tests start the real binary with `--verbose` and check that every stdout
+line is a JSON-RPC 2.0 message: initialize handshake (protocol
+`2025-06-18`), `tools/list` (6 tools, 7 with `--allow-mutations`, object
+input schemas, untrusted-content warning in every description), the mutation
+gate, scan summaries and full analyses, paginated `nethr_get_analysis`,
+`nethr_hash`, `nethr_list_analyses`, `nethr_report` in three formats,
+`nethr_engines_status`, the path policy (outside root, `..`, missing inside
+and outside, ADS and device paths on Windows, two roots), two concurrent
+recursive scans plus a status call (44 analyses stored, none lost), and EOF
+shutdown with exit 0.
+
+Limitations: the client is a minimal JSON-RPC client written in the test; no
+third-party MCP client was connected. JSON Schema validation is structural
+(object schemas with the documented properties), not a full validator.
+`nethr_rules_update` by URL was tested only for its argument errors here (the
+download path is covered by `tests/rules_update.rs`).
 
 ### 2026-12-21 — `rules update` (spec 003 §3.6, spec 004 §7)
 

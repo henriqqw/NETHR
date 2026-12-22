@@ -83,6 +83,9 @@ struct McpArgs {
 enum McpCommand {
     /// Serve MCP over stdio (stdout is the protocol; logs go to stderr)
     Serve {
+        /// Transport; only "stdio" exists (HTTP needs its own ADR)
+        #[arg(long, value_name = "TRANSPORT", default_value = "stdio")]
+        transport: String,
         /// Directory the tools may read; required, repeatable
         #[arg(long = "allow-root", value_name = "DIR", action = ArgAction::Append)]
         allow_root: Vec<PathBuf>,
@@ -498,9 +501,16 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
         },
         Command::Mcp(mcp) => match &mcp.command {
             McpCommand::Serve {
+                transport,
                 allow_root,
                 allow_mutations,
             } => {
+                if transport != "stdio" {
+                    return Err(NethrError::usage_with(
+                        "only the stdio transport is available",
+                        json!({ "value": sanitize_inline(transport) }),
+                    ));
+                }
                 if cli.format.is_some() {
                     return Err(NethrError::usage(
                         "--format is not accepted by mcp serve; stdout is the MCP protocol",

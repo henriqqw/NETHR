@@ -6,13 +6,15 @@ Order: `README.md` → `specs/README.md` and area specs → relevant `ADR/` →
 `ROADMAP.md` → `ARCHITECTURE.md` → `TECH_STACK.md` → `TESTING.md` →
 `SECURITY.md` → `CONTRIBUTING.md`.
 
-Status as of 2026-12-21: **Phases 1 and 2 implemented: static core, ClamAV,
-HashDB, and VirusTotal engines, read-only ZIP analyzer, script heuristics,
-HTML report, and `rules update`** (see `ROADMAP.md`). The CLI commands
-`scan`/`analyze`, `hash`, `history`, `report`, `engines status`, and
-`rules update` exist; tests pass on Windows and Linux, and CI runs both
-(`TESTING.md` §9). MCP and scanning of ZIP entry content do **not** exist yet;
-do not claim them before implementing them. The next work is Phase 3 (MCP).
+Status as of 2026-12-22: **Phases 1, 2, and 3 implemented: static core,
+ClamAV, HashDB, and VirusTotal engines, read-only ZIP analyzer, script
+heuristics, HTML report, `rules update`, and the MCP stdio server**
+(see `ROADMAP.md`). The CLI commands `scan`/`analyze`, `hash`, `history`,
+`report`, `engines status`, `rules update`, and `mcp serve` exist; tests pass
+on Windows and Linux, and CI runs both (`TESTING.md` §9). Scanning of ZIP
+entry content, document analyzers (Phase 4), and the sandbox (Phase 5) do
+**not** exist yet; do not claim them before implementing them. The next work
+is Phase 4.
 
 ## 2. Mandatory workflow
 

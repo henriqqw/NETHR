@@ -8,8 +8,8 @@ contributing, read `README.md`, `specs/README.md`, `ARCHITECTURE.md`,
 
 Phase 1 (static core, YARA-X, SQLite, CLI) is implemented together with the
 HashDB and VirusTotal engines, and is completed (verified on Windows and
-Linux; CI in `.github/workflows/ci.yml`). Phase 2 is implemented; the next
-implementation work is Phase 3 (MCP); see `ROADMAP.md`. Current test results are
+Linux; CI in `.github/workflows/ci.yml`). Phases 2 and 3 are implemented;
+the next implementation work is Phase 4; see `ROADMAP.md`. Current test results are
 in `TESTING.md` §9.
 
 ## 2. Mandatory workflow

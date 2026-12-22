@@ -232,6 +232,7 @@ fn startup_requires_existing_roots() {
         vec!["mcp", "serve"],
         vec!["mcp", "serve", "--allow-root", "does-not-exist-root"],
         vec!["--format", "json", "mcp", "serve", "--allow-root", "."],
+        vec!["mcp", "serve", "--transport", "http", "--allow-root", "."],
     ] {
         let out = nethr(temp.path(), &args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");

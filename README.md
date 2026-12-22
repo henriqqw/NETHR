@@ -1,16 +1,17 @@
 # NETHR
 
 Independent, CLI-first static malware analysis engine in Rust, with structured
-JSON and planned MCP integration.
+JSON and an MCP (stdio) server for agents.
 
 ## Status
 
 > **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
 > VirusTotal engines (ADR-0012), the external ClamAV engine (ADR-0004), and the
 > read-only ZIP analyzer (ADR-0010), the script heuristics, the HTML report,
-> and controlled `rules update` complete Phase 2.** No release has been
-> published. Validated with Rust 1.98.0 on Windows 10 x86_64 (176 tests) and
-> Linux x86_64 (179 tests, including the real EICAR match): fmt and clippy `-D warnings`
+> and controlled `rules update` complete Phase 2; the MCP stdio server
+> completes Phase 3.** No release has been published. Validated with Rust
+> 1.98.0 on Windows 10 x86_64 (185 tests) and Linux x86_64 (188 tests,
+> including the real EICAR match): fmt and clippy `-D warnings`
 > pass on both; `cargo test --locked` passes; the Windows release build passes
 > and MSRV 1.95 checks pass on Linux; `cargo audit` reports no vulnerabilities
 > or warnings and `cargo deny` passes. ClamAV's protocol paths are verified
@@ -18,7 +19,7 @@ JSON and planned MCP integration.
 > installed, so that optional test reported `SKIPPED:`. CI runs on Windows and
 > Linux; its first run on `main` passed (run 50880078395, 13m11s), and the
 > ClamAV run passed (run 50899562154, 2m37s). Details in
-> [TESTING.md](TESTING.md) §9. MCP remains planned (Phase 3).
+> [TESTING.md](TESTING.md) §9. The MCP stdio server (Phase 3) is implemented.
 
 ## What NETHR is
 
@@ -37,9 +38,13 @@ JSON and planned MCP integration.
   atomic `active.json` swap, previous set kept on failure.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
-- **AI-native (planned, Phase 3):** MCP (stdio) server with typed tools so
-  agents can start analyses, query verdicts/reports, and engine status without
-  parsing text.
+- **AI-native:** `nethr mcp serve` runs an MCP (stdio) server with typed
+  tools (`nethr_scan`, `nethr_hash`, `nethr_get_analysis`,
+  `nethr_list_analyses`, `nethr_report`, `nethr_engines_status`, and
+  `nethr_rules_update` behind `--allow-mutations`) so agents can start
+  analyses and query verdicts, reports, and engine status without parsing
+  text. Paths are confined to `--allow-root` directories; results flag
+  sample-derived text as untrusted.
 - **No sample execution:** there is no dynamic sandbox in v0.1; a future sandbox
   will be opt-in via an isolated external backend.
 - **Honest about coverage:** every report shows what ran, what failed, and what
@@ -87,10 +92,19 @@ nethr engines status --format json
 nethr --version --format json
 ```
 
-Planned (not available in this build):
+MCP server for agents (stdout is the protocol; logs go to stderr):
 
 ```text
-nethr mcp serve --allow-root ./samples   # Phase 3
+nethr mcp serve --allow-root ./samples
+nethr mcp serve --allow-root ./samples --allow-mutations   # enables nethr_rules_update
+```
+
+An MCP client starts it as a subprocess, for example with this client
+configuration (`mcpServers` format):
+
+```json
+{ "mcpServers": { "nethr": { "command": "nethr",
+  "args": ["mcp", "serve", "--allow-root", "/path/to/samples"] } } }
 ```
 
 The toolchain may be outside the default PATH on Windows; build and run with:
@@ -119,7 +133,7 @@ input → path/limits policy → content-based identification → hashes
 ```
 
 A single Rust crate (lib + bin), synchronous core, a thin CLI adapter, and a
-planned thin MCP adapter.
+thin MCP adapter (Tokio only inside `src/mcp.rs`).
 Details in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Documentation
@@ -158,7 +172,7 @@ tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
 together with the mandatory HashDB, VirusTotal, and external ClamAV engines,
 and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
 are verified without a real ClamAV installation. Phase 2 is implemented.
-Next: Phase 3 (MCP), Phase 4
+Phase 3 (MCP stdio server) is implemented. Next: Phase 4
 (documents/LIEF), and Phase 5 (sandbox/quarantine). Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 

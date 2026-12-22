@@ -65,7 +65,7 @@ The project has no release yet; the version follows SemVer when published.
   probe and selection behavior, and an optional real-EICAR test gated by
   `NETHR_TEST_CLAMAV=1` (requires a local ClamAV; Docker not automated).
 - Test suite covering the CLI contract, engines, and the security matrix:
-  176 tests on Windows, 179 on Linux; results in `TESTING.md` §9.
+  185 tests on Windows, 188 on Linux; results in `TESTING.md` §9.
 - Read-only ZIP analyzer (FR-015, ADR-0010 accepted): lists entries from the
   central directory with `metadata.zip`, applies the LIM-009 guards in order
   (declared entry count before parsing, entry size, ratio from 1 MiB up,
@@ -98,6 +98,19 @@ The project has no release yet; the version follows SemVer when published.
   memory with flat, safe, unique names. JSON `kind: "rules_update"`. The YARA
   engine now loads the active set when `active.json` exists and reports
   `RULES_COMPILE_ERROR` for a broken pointer.
+- MCP stdio server (Phase 3, spec 006, ADR-0009 accepted):
+  `nethr mcp serve --allow-root <DIR>... [--allow-mutations]
+  [--transport stdio]` with the tools `nethr_scan`, `nethr_hash`,
+  `nethr_get_analysis` (paginated findings), `nethr_list_analyses`,
+  `nethr_report` (markdown/html/json, LIM-012), `nethr_engines_status`, and
+  `nethr_rules_update` (listed only with `--allow-mutations`, otherwise
+  `E_POLICY_MUTATION_DISABLED`). Paths are canonicalized and confined to the
+  roots; `..`, ADS, device paths, and escaping symlinks are `E_POLICY_PATH`.
+  Results carry the CLI envelope in `structuredContent` and as JSON text,
+  tool errors set `isError` with the error envelope, and sample-derived
+  results set `_meta["nethr.untrusted_content"]`. New dependencies: `rmcp`
+  3.16.0 (no default features), `tokio` 1.55.0 (current-thread), and
+  `schemars` 1.2.3; `Cargo.lock` grows from 354 to 378 packages.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -128,7 +141,6 @@ The project has no release yet; the version follows SemVer when published.
   verified against fake protocol servers and a fake `clamscan`; a real ClamAV
   was not installed, so the optional real test reported `SKIPPED:`. Real
   VirusTotal requests are not verified.
-- MCP is not implemented yet.
   ZIP entry content is not scanned by the engines (Phase 4).
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
