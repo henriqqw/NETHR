@@ -504,7 +504,7 @@ pub fn update(
         }
         let dir = Path::new(from);
         let candidate = acquire_dir(dir, rules_config)?;
-        let shown = std::fs::canonicalize(dir)
+        let shown = std::path::absolute(dir)
             .map(|path| path.display().to_string())
             .unwrap_or_else(|_| from.to_string());
         (candidate, format!("dir:{shown}"))

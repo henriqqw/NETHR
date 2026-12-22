@@ -3,8 +3,8 @@
 Status as of 2026-12-21: **Gate G0 passed; Phase 1 completed (all
 `specs/001` §11 exit criteria verified on Windows and Linux); the ClamAV,
 HashDB, and VirusTotal engines, the ZIP analyzer, and the script heuristics
-from Phase 2 are implemented early. The HTML report is done. Next: the rest of
-Phase 2 (`rules update`).** Phase 0 (specification) is complete as a draft. No dates; each
+from Phase 2 are implemented early. The HTML report and `rules update` are
+done, completing the Phase 2 items. Next: Phase 3 (MCP).** Phase 0 (specification) is complete as a draft. No dates; each
 phase ends with verifiable criteria and starts only after the previous one is
 accepted.
 
@@ -137,12 +137,16 @@ planned):
    `src/analyze/script.rs` and `tests/analyzer_script.rs` (spec 002 §5.4).
 6. **Done.** Self-contained HTML report with CSP and escaping
    (`src/report/html.rs`, `tests/report_html.rs`; spec 005 §4.3).
-7. `rules update` local (DIR) and remote (HTTPS + SHA-256 + safe ZIP),
-   versioned/atomic installation, retention of 3 sets, `rule_sets`.
+7. **Done.** `rules update` local (DIR) and remote (HTTPS + SHA-256 + safe
+   ZIP), versioned/atomic installation, retention of 3 sets (`src/rules.rs`,
+   `tests/rules_update.rs`; spec 003 §3.6, spec 004 §7). The installed set is
+   recorded in `sets/<digest>/manifest.json`; the SQLite `rule_sets` table is
+   not used.
 8. **Done.** Indicator extraction (URL/IPv4/Windows and Unix paths) with
    limits and tests.
-9. Update spec 003 if `rules update`/formats require adjustments (before
-   coding).
+9. **Done.** Spec 003 §3.6 and spec 004 §3.2/§7 updated before coding
+   `rules update` (loopback `http` for local mirrors, bundle naming rules,
+   output fields).
 
 Exit criterion: FR-014..FR-018 and FR-023; EICAR detected by YARA-X and
 ClamAV; HashDB match and `HASHDB_LIMIT` tests pass; VirusTotal fake-server

@@ -1,11 +1,11 @@
 # NETHR — Architecture
 
 > Status (2026-12-21): **Phase 1 is implemented, with the ClamAV, HashDB, and
-> VirusTotal engines, the ZIP analyzer, and the script heuristics**; specs and ADRs are still drafts/proposals pending
-> acceptance. This document describes the architecture as built and the rules
-> the implementation follows; the `mcp` adapter and
-> `rules update` are planned for later phases and marked as
-> such.
+> VirusTotal engines, the ZIP analyzer, the script heuristics, the HTML
+> report, and `rules update` (`src/rules.rs`)**; specs and ADRs are still
+> drafts/proposals pending acceptance. This document describes the
+> architecture as built and the rules the implementation follows; the `mcp`
+> adapter is planned for Phase 3 and marked as such.
 
 ## 1. One-sentence view
 

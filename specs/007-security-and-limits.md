@@ -123,11 +123,12 @@ Application rules:
   explicit exceptions below applies. HashDB is local and offline and never
   opens the network.
 - Explicit exceptions:
-  1. `rules update --from https://...` (Phase 2): explicit, with mandatory
-     HTTPS, mandatory SHA-256 checksum, download limit, and timeout. No
-     redirects to schemes other than HTTPS; a redirect to a different host
-     requires `--allow-redirect-host` (or is refused; fix in the
-     implementation and test). It sends no sample data or history.
+  1. `rules update --from https://...` (implemented): explicit, with
+     mandatory HTTPS (plain `http` only to a loopback host), mandatory
+     SHA-256 checksum verified before parsing, download limit
+     (`rules.max_total_bytes`), and the engine timeout. Redirects are refused
+     (any non-200 status is an error). URLs with credentials are refused. It
+     sends no sample data or history.
   2. VirusTotal SHA-256 lookup (implemented): only when the `virustotal` engine is
      selected explicitly or enabled via configuration in `auto`; `GET
      {api_base_url}/files/{sha256}` with header `x-apikey`. It sends only the
@@ -308,8 +309,10 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
   limit, no upload request, and that the key never appears in output, status,
   logs, or errors. `engines status` makes no network request and spends no API
   quota.
-- `rules update` remote tests use a local fake server; HTTPS and SHA-256 are
-  mandatory.
+- `rules update` remote tests use a local loopback fake HTTP server
+  (`tests/rules_update.rs`); SHA-256 is mandatory and checked before parsing;
+  non-loopback `http`, other schemes, and credentials in the URL are refused
+  before any network access.
 - Remote ClamAV endpoint sample transfer is documented; the default endpoint is
   local.
 - No sample bytes are sent by HashDB or VirusTotal; VirusTotal sends only the
@@ -317,5 +320,6 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
 - HashDB, VirusTotal, and ClamAV security tests are implemented and verified in
   the current build (see `TESTING.md`), and so are the ZIP analyzer guards
   (`tests/analyzer_zip.rs`) and the script heuristics
-  (`tests/analyzer_script.rs`) and the HTML report (`tests/report_html.rs`);
-  `rules update` and MCP criteria remain for their phases or planned deliverables.
+  (`tests/analyzer_script.rs`), the HTML report (`tests/report_html.rs`),
+  and `rules update` (`tests/rules_update.rs`); MCP criteria remain for
+  Phase 3.

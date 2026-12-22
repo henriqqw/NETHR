@@ -44,7 +44,7 @@
 | VirusTotal engine | local fake HTTP server: 200 malicious/suspicious/clean, 404, 401/403, 429, malformed JSON/missing stats, timeout, missing key, disabled, base URL validation, response size limit, no upload, key never in output/logs | `src/engines/virustotal.rs` unit tests + `tests/engines_virustotal.rs` (implemented) |
 | ZIP analyzer | listing, traversal names, symlink, encryption flag, ratio bomb, entry/total/count limits, understated header size, truncated archive, central directory past the LIM-002 buffer | `src/analyze/zip.rs` unit tests + `tests/analyzer_zip.rs` (implemented) |
 | Script heuristics | positive and negative case per rule, comment skipping per format, cross-language match (batch, Python), plain text not analyzed, evidence truncation/sanitization/cap, decode window, byte offsets | `src/analyze/script.rs` unit tests + `tests/analyzer_script.rs` (implemented) |
-| Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (Phase 2) |
+| Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (`tests/rules_update.rs`) |
 | MCP | real client starts `nethr mcp serve`, lists/calls tools, validates JSON Schema, roots, errors, clean stdout, EOF | integration (Phase 3) |
 | Contract regression | accidental changes to JSON, exit codes, tool names | CI |
 
@@ -199,6 +199,50 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-21 — `rules update` (spec 003 §3.6, spec 004 §7)
+
+Code: commit `7905a44` (`src/rules.rs`, `tests/rules_update.rs`), plus a
+follow-up that shows `dir:` sources as absolute paths without the Windows
+`\\?\` prefix.
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **176 passed**, 0 failed (69 unit + 107 integration) | **179 passed**, 0 failed (68 unit + 111 integration), with `NETHR_REQUIRE_EICAR=1` |
+| `tests/rules_update.rs` | 11 passed | 11 passed |
+| `cargo build --release --locked` | exit 0 | — |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo deny check` 0.22.3 | exit 0 | — |
+| `cargo audit` | exit 0 (354 crate dependencies) | — |
+
+Manual smoke test with the release binary on Windows: `rules update --from
+<dir>` installed `sets/<digest>/` with `smoke.yar` and `manifest.json`, wrote
+`active.json`, and a following `scan` reported `yara:smoke_rule` with the
+same `ruleset_digest`; a second update of the same directory reported
+`already_installed: true`.
+
+No dependency changed (`ureq`, `zip`, `sha2` were already direct).
+Limitations: remote updates were tested only against a loopback `http` fake
+server; a real HTTPS download (TLS handshake, certificate validation) was not
+exercised. Retention orders sets by the `installed_at` in their manifests.
+
+### 2026-12-21 — HTML report (spec 005 §4.3)
+
+Code: commits `5ea3579` (feat) and `fa71e1a` (docs) (`src/report/html.rs`,
+`tests/report_html.rs`).
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **161 passed**, 0 failed (65 unit + 96 integration) | **164 passed**, 0 failed, with `NETHR_REQUIRE_EICAR=1` |
+| `tests/report_html.rs` | 4 passed | 4 passed |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+
+Limitations: the HTML output was checked by a tag/attribute allowlist parser
+in the tests, not rendered in a browser.
 
 ### 2026-12-21 — Script heuristics (spec 002 §5.4)
 

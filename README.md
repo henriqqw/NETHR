@@ -7,10 +7,10 @@ JSON and planned MCP integration.
 
 > **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
 > VirusTotal engines (ADR-0012), the external ClamAV engine (ADR-0004), and the
-> read-only ZIP analyzer (ADR-0010), and the script heuristics are implemented
-> ahead of the rest of Phase 2.** No release has been published.
-> Validated with Rust 1.98.0 on Windows 10 x86_64 (154 tests) and Linux x86_64
-> (157 tests, including the real EICAR match): fmt and clippy `-D warnings`
+> read-only ZIP analyzer (ADR-0010), the script heuristics, the HTML report,
+> and controlled `rules update` complete Phase 2.** No release has been
+> published. Validated with Rust 1.98.0 on Windows 10 x86_64 (176 tests) and
+> Linux x86_64 (179 tests, including the real EICAR match): fmt and clippy `-D warnings`
 > pass on both; `cargo test --locked` passes; the Windows release build passes
 > and MSRV 1.95 checks pass on Linux; `cargo audit` reports no vulnerabilities
 > or warnings and `cargo deny` passes. ClamAV's protocol paths are verified
@@ -18,7 +18,7 @@ JSON and planned MCP integration.
 > installed, so that optional test reported `SKIPPED:`. CI runs on Windows and
 > Linux; its first run on `main` passed (run 50880078395, 13m11s), and the
 > ClamAV run passed (run 50899562154, 2m37s). Details in
-> [TESTING.md](TESTING.md) §9. `rules update` and MCP remain planned.
+> [TESTING.md](TESTING.md) §9. MCP remains planned (Phase 3).
 
 ## What NETHR is
 
@@ -32,7 +32,9 @@ JSON and planned MCP integration.
   script heuristics (PowerShell encoded commands and download cradles,
   `curl | sh`, JavaScript/Python eval of decoded data, long base64 blobs).
   Self-contained HTML reports (`scan`/`report --format html`) with a strict
-  CSP and no script. **Planned (Phase 2):** `rules update`.
+  CSP and no script. Controlled `rules update` from a directory or an
+  explicit URL with a mandatory SHA-256: strict compilation, versioned sets,
+  atomic `active.json` swap, previous set kept on failure.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
 - **AI-native (planned, Phase 3):** MCP (stdio) server with typed tools so
@@ -72,12 +74,15 @@ Implemented in this build:
 
 ```text
 nethr scan sample.bin --format json
-nethr scan samples/ --recursive --format markdown --output report.md
+nethr scan samples/ --recursive --format html --output report.html
 nethr scan sample.bin --fail-on malicious
 nethr scan sample.bin --engines yara,hashdb --rules-dir ./rules
 nethr hash sample.bin --algorithms sha256,sha1,md5 --format json
 nethr history --limit 20 --format json
 nethr report <analysis_id> --format markdown --output report.md
+nethr report <analysis_id> --format html --output report.html
+nethr rules update --from ./my-rules
+nethr rules update --from https://example.invalid/rules.zip --sha256 <hex>
 nethr engines status --format json
 nethr --version --format json
 ```
@@ -85,8 +90,6 @@ nethr --version --format json
 Planned (not available in this build):
 
 ```text
-nethr report <analysis_id> --format html --output report.html   # Phase 2; returns E_USAGE today
-nethr rules update --from https://example.invalid/rules.zip --sha256 <hex>   # Phase 2
 nethr mcp serve --allow-root ./samples   # Phase 3
 ```
 
@@ -154,8 +157,8 @@ passed on 2026-12-21 (release build 308.6 s, 391 packages at the time, 2 smoke
 tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
 together with the mandatory HashDB, VirusTotal, and external ClamAV engines,
 and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
-are verified without a real ClamAV installation. Next: the rest of Phase 2
-(`rules update`), Phase 3 (MCP), Phase 4
+are verified without a real ClamAV installation. Phase 2 is implemented.
+Next: Phase 3 (MCP), Phase 4
 (documents/LIEF), and Phase 5 (sandbox/quarantine). Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 

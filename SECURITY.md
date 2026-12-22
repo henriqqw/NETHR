@@ -12,8 +12,9 @@ of divergence, the spec prevails and this file is updated.
 - **No network by default.** `scan`, `hash`, `history`, `report`,
   `engines status`, and MCP do not open sockets or query DNS unless one of the
   explicit exceptions below applies:
-  1. `rules update --from https://...` (Phase 2), explicit, with HTTPS and
-     SHA-256 mandatory.
+  1. `rules update --from https://...` (implemented), explicit, with HTTPS
+     and SHA-256 mandatory (plain `http` only to a loopback host), no
+     redirects, download limited by LIM-010 and the engine timeout.
   2. The opt-in VirusTotal SHA-256 lookup (implemented), only when the
      `virustotal` engine is selected explicitly or enabled via configuration in
      `auto`; it sends only the SHA-256 and API key to the configured

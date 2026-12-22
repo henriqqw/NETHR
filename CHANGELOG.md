@@ -65,7 +65,7 @@ The project has no release yet; the version follows SemVer when published.
   probe and selection behavior, and an optional real-EICAR test gated by
   `NETHR_TEST_CLAMAV=1` (requires a local ClamAV; Docker not automated).
 - Test suite covering the CLI contract, engines, and the security matrix:
-  154 tests on Windows, 157 on Linux; results in `TESTING.md` §9.
+  176 tests on Windows, 179 on Linux; results in `TESTING.md` §9.
 - Read-only ZIP analyzer (FR-015, ADR-0010 accepted): lists entries from the
   central directory with `metadata.zip`, applies the LIM-009 guards in order
   (declared entry count before parsing, entry size, ratio from 1 MiB up,
@@ -89,6 +89,15 @@ The project has no release yet; the version follows SemVer when published.
   `html` with `E_USAGE`.
 - `scan` accepts `-r` as the short form of `--recursive`, as spec 003
   already documented.
+- `nethr rules update --from <DIR|URL> [--sha256] [--rules-dir]` (FR-017,
+  spec 003 §3.6, spec 004 §7): candidate sets compile strictly in a staging
+  directory and install as `rules/sets/<digest>/` with `manifest.json`;
+  `active.json` is replaced atomically; the active set and two others are
+  kept. URL sources need `https` (loopback `http` allowed), a SHA-256 checked
+  before parsing, no redirects, and LIM-010 limits; ZIP bundles are read in
+  memory with flat, safe, unique names. JSON `kind: "rules_update"`. The YARA
+  engine now loads the active set when `active.json` exists and reports
+  `RULES_COMPILE_ERROR` for a broken pointer.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -119,7 +128,7 @@ The project has no release yet; the version follows SemVer when published.
   verified against fake protocol servers and a fake `clamscan`; a real ClamAV
   was not installed, so the optional real test reported `SKIPPED:`. Real
   VirusTotal requests are not verified.
-- `rules update` and MCP are not implemented yet.
+- MCP is not implemented yet.
   ZIP entry content is not scanned by the engines (Phase 4).
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
