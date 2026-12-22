@@ -61,7 +61,24 @@ Application rules:
 - LIM-009 protects the ZIP analyzer: if it declares entries/bytes/ratio above
   the limit, the file is analyzed only in the safe header fields and the
   `ARCHIVE_LIMIT` limitation is recorded; no entry is decompressed beyond the
-  limit.
+  limit. Order of the guards:
+  1. The declared entry count is read from the end of central directory record
+     (ZIP64 when present) before the central directory is parsed. Above
+     `max_entries`, entries are not listed.
+  2. Each listed entry: declared uncompressed size above `max_entry_bytes`, or
+     a ratio above `max_ratio` for an entry whose declared uncompressed size is
+     at least 1 MiB (smaller entries cannot exhaust resources, and small,
+     highly compressible files are common). A compressed size of 0 with a
+     non-zero uncompressed size counts as an infinite ratio.
+  3. Sum of declared uncompressed sizes above `max_total_bytes`.
+  4. Streaming verification, only when guards 1–3 pass: each non-encrypted,
+     non-directory entry with a supported method (stored, deflate) is
+     decompressed into a counting sink in memory, capped at its declared size
+     and at the remaining `max_total_bytes` budget. Output beyond the cap is an
+     integrity failure; nothing is written to disk.
+  When the analysis buffer was truncated by LIM-002, the analyzer reads the
+  central directory from the file itself (bounded by LIM-001), because it is
+  stored at the end of the archive.
 - LIM-013 is fixed in v0.1 and not configurable. Exceeding any bound records
   `HASHDB_LIMIT` and makes coverage incomplete; the engine does not load beyond
   the limit. An unreadable file or a file-level format failure is an engine

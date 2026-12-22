@@ -441,6 +441,30 @@ pub struct ElfMetadata {
     pub libraries: Vec<String>,
 }
 
+/// One ZIP entry as declared by the central directory (spec 002 §4.4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ZipEntry {
+    pub name: String,
+    pub compressed_size: u64,
+    pub uncompressed_size: u64,
+    pub ratio: Option<f64>,
+    pub compression: String,
+    pub encrypted: bool,
+    pub is_dir: bool,
+    pub is_symlink: bool,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ZipMetadata {
+    pub declared_entries: u64,
+    pub listed: bool,
+    pub entries: Vec<ZipEntry>,
+    pub total_compressed_bytes: u64,
+    pub total_uncompressed_bytes: u64,
+    pub encrypted_entries: u64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AnalysisMetadata {
     pub strings: Vec<ExtractedString>,
@@ -448,6 +472,8 @@ pub struct AnalysisMetadata {
     pub pe: Option<PeMetadata>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elf: Option<ElfMetadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip: Option<ZipMetadata>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1571,6 +1571,7 @@ dependencies = [
  "ureq",
  "uuid",
  "yara-x",
+ "zip",
 ]
 
 [[package]]

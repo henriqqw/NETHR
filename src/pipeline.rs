@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_PE};
-use crate::analyze::{elf, indicators, pe, strings};
+use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_PE, FORMAT_ZIP};
+use crate::analyze::{elf, indicators, pe, strings, zip};
 use crate::config::{Config, EffectiveLimits, EngineId};
 use crate::domain::{
     Analysis, AnalysisMetadata, CheckKind, CheckRun, CheckStatus, Coverage, EngineState, Finding,
@@ -180,6 +180,7 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         strings: extracted_strings.clone(),
         pe: None,
         elf: None,
+        zip: None,
     };
     let extracted_indicators = indicators::extract_indicators(
         &extracted_strings,
@@ -219,6 +220,34 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         checks.push(CheckRun {
             kind: CheckKind::Analyzer,
             name: "elf".to_string(),
+            status: result.status,
+            version: None,
+            detail: result.detail,
+            duration_ms: duration,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: count,
+        });
+    } else if format.id == FORMAT_ZIP {
+        let start = Instant::now();
+        // The central directory sits at the end of the archive, so a buffer
+        // truncated by LIM-002 cannot hold it: reread the file (spec 007 §2).
+        let result = if truncated {
+            match File::open(path) {
+                Ok(file) => zip::analyze_zip(file, &ctx.config.archive),
+                Err(err) => zip::unreadable(&err.to_string()),
+            }
+        } else {
+            zip::analyze_zip(std::io::Cursor::new(buffer.as_slice()), &ctx.config.archive)
+        };
+        let duration = elapsed_ms(start);
+        limitations.extend(result.limitations);
+        let count = result.findings.len() as u32;
+        findings.extend(result.findings);
+        metadata_out.zip = result.metadata;
+        checks.push(CheckRun {
+            kind: CheckKind::Analyzer,
+            name: "zip".to_string(),
             status: result.status,
             version: None,
             detail: result.detail,

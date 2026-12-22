@@ -1,10 +1,11 @@
-//! Static analyzers: format identification, strings, PE, ELF, and indicators.
+//! Static analyzers: format identification, strings, PE, ELF, ZIP, and indicators.
 
 pub mod elf;
 pub mod identify;
 pub mod indicators;
 pub mod pe;
 pub mod strings;
+pub mod zip;
 
 /// Shannon entropy in bits per byte. Empty input has entropy 0.
 pub fn shannon_entropy(data: &[u8]) -> f64 {

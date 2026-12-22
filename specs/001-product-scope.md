@@ -130,7 +130,7 @@ in [ROADMAP.md](../ROADMAP.md).
 | FR-012 | Report engine status | `engines status` distinguishes ready, degraded, unavailable, and error, with version and detail | 1 |
 | FR-013 | Query history and report by ID | `history` lists persisted analyses; `report <id>` re-renders without reanalyzing | 1 |
 | FR-014 | Run external ClamAV | EICAR detection via clamd or clamscan becomes a `critical` finding and `malicious` verdict; unavailability is not fatal | 2 |
-| FR-015 | Inspect ZIP with limits | Lists entries, sizes, ratio, and encryption; never extracts to disk; bombs are rejected with an explicit limitation | 2 |
+| FR-015 | Inspect ZIP with limits | Lists entries, sizes, ratio, and encryption; never extracts to disk; bombs are rejected with an explicit limitation (`ARCHIVE_LIMIT`); traversal names, symlinks, and encryption are reported as findings (spec 002 §5.3.1) | 2 |
 | FR-016 | Apply script heuristics | Conservative heuristics for PowerShell, JS, Python, and shell generate `medium`/`low` findings with truncated evidence; positive and negative tested | 2 |
 | FR-017 | Update rules in a controlled way | `rules update` compiles, computes digest, swaps atomically, and preserves the previous set on failure | 2 |
 | FR-018 | Match SHA-256 against a local HashDB | SHA-256 present in a local HashDB generates a `critical` signature finding; an invalid line reports `E_CONFIG` with the line number; exceeding `LIM-013` records `HASHDB_LIMIT` and incomplete coverage | 2 |

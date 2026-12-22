@@ -303,6 +303,7 @@ mod tests {
                 strings: Vec::new(),
                 pe: None,
                 elf: None,
+                zip: None,
             },
             verdict: Verdict {
                 value: VerdictValue::Unknown,

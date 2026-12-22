@@ -208,6 +208,19 @@ each item is `{ "value": "...", "offset": 0, "encoding": "ascii" | "utf16le",
   `"unknown"`), `machine` (string), `entry` (u64), `interpreter` (string or
   null), `sections` (`[{ "name", "size", "entropy" }]`), `libraries`
   (`[string]`).
+- `zip`: `declared_entries` (u64, entry count declared by the end of central
+  directory record), `listed` (bool; `false` when `declared_entries` exceeds
+  `archive.max_entries`, in which case `entries` is empty), `entries`
+  (`[{ "name", "compressed_size", "uncompressed_size", "ratio", "compression",
+  "encrypted", "is_dir", "is_symlink", "verified" }]` in central-directory
+  order), `total_compressed_bytes` and `total_uncompressed_bytes` (u64, sums of
+  the declared sizes of the listed entries), and `encrypted_entries` (u64).
+  `name` is the sanitized entry name, truncated to 1,024 bytes, and is
+  untrusted archive data; `ratio` is `uncompressed_size / compressed_size`
+  rounded to two decimals, or `null` when `compressed_size` is 0;
+  `compression` is `stored`, `deflate`, or `method_<n>`; `verified` is `true`
+  only when streaming verification (spec 007 §2) decompressed the entry in
+  memory and its size and CRC matched the header.
 
 `metadata` contains only data extracted by the analyzers, within the
 configured limits; it is persisted in the report snapshot and is untrusted
@@ -257,6 +270,24 @@ findings only for defined anomalies. Initial heuristics:
 
 No isolated heuristic raises the verdict to `malicious`. Threshold adjustments
 require a test with a benign and malicious corpus documented in `TESTING.md`.
+
+### 5.3.1 ZIP analyzer (Phase 2; implemented)
+
+The `zip` analyzer lists the archive in memory under `LIM-009` and never
+writes an entry to disk (ADR-0010). Its findings use `source.type: zip` and
+`source.name: zip`; each carries at most 5 entry names as evidence:
+
+| `finding_key` | Condition | Severity | Confidence |
+|---|---|---|---|
+| `zip:path_traversal` | entry name with a `..` component, a leading `/` or `\`, or a drive prefix (`C:`) | `medium` | `high` |
+| `zip:symlink_entry` | entry marked as a symbolic link | `low` | `high` |
+| `zip:encrypted_entries` | at least one encrypted entry (content not inspectable) | `info` | `high` |
+| `zip:archive_limit` | any `LIM-009` guard tripped; also records `ARCHIVE_LIMIT` | `low` | `high` |
+| `zip:entry_integrity` | streaming verification failed: decompressed size differs from the header, CRC mismatch, or decode error | `low` | `high` |
+| `zip:malformed_archive` | end of central directory or central directory unreadable; also records `FORMAT_MALFORMED`, check status `error` | `low` | `high` |
+
+A completed `zip` check counts as detection-capable (§6). Entry content is not
+scanned by other engines in Phase 2 (Phase 4).
 
 ### 5.4 Script heuristics (Phase 2)
 

@@ -1,6 +1,6 @@
 # ADR-0010 — Archive files without extraction and with limits
 
-Status: proposed · Date: 2026-12-21
+Status: accepted · Date: 2026-12-21
 
 ## Context
 
@@ -46,6 +46,17 @@ a file manager.
 - **Call `unzip`/`7z`:** depends on an external binary, options, and output
   parsing; rejected.
 - **Only look at extension/size:** adds no value; rejected.
+
+## Implementation note (2026-12-21)
+
+Implemented in `src/analyze/zip.rs` with `zip` 9.10.0,
+`default-features = false`, feature `deflate-flate2-zlib-rs` (read support for
+stored and deflate). The crate was already in `Cargo.lock` as a transitive
+dependency, so it added no package. The analyzer reads the declared entry count
+from the end of central directory record before letting the crate parse the
+central directory, because the crate materializes every record it finds.
+Guard order and streaming verification: spec 007 §2; findings: spec 002
+§5.3.1.
 
 ## References
 
