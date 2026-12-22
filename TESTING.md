@@ -48,6 +48,7 @@
 | MCP | client starts `nethr mcp serve`, lists/calls tools, checks input schemas, roots, errors, clean stdout, concurrency, EOF | integration (`tests/mcp_server.rs`) |
 | Document analyzers | PDF names raw, `#xx`-escaped, and inside FlateDecode object streams; unsupported/corrupt stream filter → `PDF_STREAM_LIMIT`; OLE VBA macros/auto-exec/suspicious calls (comment lines skipped), embedded and encrypted packages, malformed compound file, unreadable module source → `VBA_SOURCE_UNREADABLE`; OOXML `vbaProject.bin`, remote template vs ordinary hyperlink, DDE field, ActiveX, OLE embeddings; MS-OVBA decompression example and bad containers | `src/analyze/{pdf,ole,ooxml}.rs` unit tests + `tests/analyzer_documents.rs` (implemented) |
 | ZIP entry scanning | YARA-X, HashDB, and script findings per entry with `#entry:<index>` keys and entry-relative offsets; `--engines none` disables engines per entry; nothing written to disk; LIM-002 budget → `ARCHIVE_ENTRIES_NOT_SCANNED`; a LIM-009 guard trip disables entry scanning | `tests/analyzer_documents.rs` (implemented) |
+| Quarantine | round trip add → list → `scan --quarantined` → show → restore → delete; dedup appends origins; Unix modes / Windows read-only; restore refuses existing targets and tampered objects; `--move`; invalid digests, missing file, directory, symlink, LIM-001, oversized note, `--quarantined` with paths; hostile note sanitized; event log | `src/quarantine.rs` unit tests + `tests/quarantine.rs` (implemented) |
 | Contract regression | accidental changes to JSON, exit codes, tool names | CI |
 
 ## 3. Fixtures
@@ -208,6 +209,28 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-22 — Quarantine (spec 008 §2, ADR-0015)
+
+Code: commit `cce28a3` (`src/quarantine.rs`, `tests/quarantine.rs`).
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **206 passed**, 0 failed (80 unit + 126 integration) | **209 passed**, 0 failed (79 unit + 130 integration), with `NETHR_REQUIRE_EICAR=1` |
+| `tests/quarantine.rs` | 5 passed; symlink case `SKIPPED:` (no symlink privilege) | 5 passed; symlink case and Unix modes (`0400`/`0700`, no exec bit on restore) checked |
+| `cargo build --release --locked` | exit 0; `nethr.exe` 37,142,528 bytes | — |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo deny check` | exit 0 | — |
+
+No dependency changed (`Cargo.lock` still 378 packages). Release-binary
+smoke test: `quarantine add --move` on a 5-byte file → `original_removed:
+true`, and `quarantine list` shows the object.
+
+Not verified: Windows ACLs (NETHR does not set them; objects only get the
+read-only attribute). The sandbox client does not exist, so nothing about it
+was run.
 
 ### 2026-12-22 — Phase 4 documents and ZIP entry scanning (spec 002 §5.7–§5.10)
 

@@ -9,13 +9,16 @@ Order: `README.md` → `specs/README.md` and area specs → relevant `ADR/` →
 Status as of 2026-12-22: **Phases 1, 2, 3, and 4 (items 1–3) implemented: static core,
 ClamAV, HashDB, and VirusTotal engines, read-only ZIP analyzer, script
 heuristics, HTML report, `rules update`, and the MCP stdio server; Phase 4
-document analyzers (PDF, OLE/VBA, OOXML) and in-memory ZIP entry scanning**
+document analyzers (PDF, OLE/VBA, OOXML) and in-memory ZIP entry scanning;
+Phase 5 quarantine**
 (see `ROADMAP.md`). The CLI commands `scan`/`analyze`, `hash`, `history`,
-`report`, `engines status`, `rules update`, and `mcp serve` exist; tests pass
+`report`, `engines status`, `rules update`, `quarantine`, and `mcp serve`
+exist; tests pass
 on Windows and Linux, and CI runs both (`TESTING.md` §9). LIEF is not
-adopted (ADR-0014). Quarantine and the sandbox (Phase 5) do **not** exist:
-spec 008 and ADR-0015 are proposed and need the user's approval and backend
-choice before any code; do not claim them or add stubs.
+adopted (ADR-0014). Phase 5: spec 008 and ADR-0015 are accepted and
+`nethr quarantine` is implemented. The sandbox client does **not** exist: it
+needs the concrete self-hosted backend (product/API version) and a real run
+before it can be claimed; do not add stubs.
 
 ## 2. Mandatory workflow
 

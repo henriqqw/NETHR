@@ -239,8 +239,9 @@ max_report_bytes = 1048576
 
 ## 9. Quarantine and dynamic sandbox (Phase 5, not v0.1)
 
-Do not implement now. The proposal is `specs/008-sandbox-and-quarantine.md`
-(ADR-0015, proposed). Minimum requirements when they are introduced:
+Normative contract: `specs/008-sandbox-and-quarantine.md` (ADR-0015,
+accepted 2026-12-22). Quarantine is implemented (§2 there); the sandbox
+client is not. The original minimum requirements follow. Minimum requirements when they are introduced:
 
 - **Sandbox:** explicit opt-in per execution; isolated external backend
   (VM/dedicated sandbox API), never the host; network off by default; clean

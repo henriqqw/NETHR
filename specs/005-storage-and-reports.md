@@ -12,11 +12,15 @@ Resolution in [007](007-security-and-limits.md) §6. Logical structure:
   rules/
     active.json     # pointer to the active rule set
     sets/<digest>/  # versioned rule sets (Phase 2)
+  quarantine/       # only after `nethr quarantine add` (spec 008 §2)
+    objects/<sha256>[.json]
+    events.jsonl
   logs/             # optional; default logs go to stderr
 ```
 
 Rendered reports are not written by default. `--output` writes to the
-user-chosen path atomically. There is no sample cache.
+user-chosen path atomically. There is no sample cache: sample bytes are
+stored only by the explicit `quarantine add` command.
 
 ## 2. SQLite
 

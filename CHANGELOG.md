@@ -137,9 +137,23 @@ The project has no release yet; the version follows SemVer when published.
 - `cfb` 0.14.0 and `flate2` 1.1.11 (`zlib-rs`) are direct dependencies;
   both were already in `Cargo.lock` (378 packages, unchanged).
 - ADR-0014: LIEF evaluated from crate metadata and not adopted; goblin stays.
-- Phase 5 proposal: `specs/008-sandbox-and-quarantine.md` and ADR-0015
-  (external sandbox adapter, local quarantine, threat model). Proposed only;
-  no code.
+- Phase 5: `specs/008-sandbox-and-quarantine.md` and ADR-0015 (external
+  sandbox adapter, local quarantine, threat model), accepted on 2026-12-22.
+- Quarantine store (spec 008 §2): `nethr quarantine add [--move] [--note]`,
+  `list`, `show`, `restore --to`, `delete --yes`, and
+  `scan --quarantined <sha256>`.
+  - Copies are content-addressed under `<home>/quarantine/objects`, verified
+    by hash, and made read-only (Unix `0400` in `0700` directories; Windows
+    read-only attribute).
+  - Metadata records origins, note, and the last analysis; `events.jsonl` is
+    an append-only event log.
+  - `--move` re-hashes the original before deleting it.
+  - `restore` verifies the object hash, never overwrites, and never sets the
+    executable bit.
+  - New JSON kinds `quarantine_add`, `quarantine_list`, `quarantine_entry`,
+    `quarantine_restore`, `quarantine_delete`; `schema_version` stays 1; no
+    new error codes.
+  - The sandbox client is not implemented.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.

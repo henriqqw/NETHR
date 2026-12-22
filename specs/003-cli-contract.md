@@ -44,6 +44,7 @@ Global flags accepted before or after the subcommand (clap `global = true`).
 
 ```
 nethr scan <PATH>... [OPTIONS]
+nethr scan --quarantined <SHA256> [OPTIONS]
 ```
 
 Alias: `nethr analyze` (same behavior, no second code path).
@@ -197,10 +198,28 @@ nethr mcp serve [--transport stdio] [--allow-root <DIR>]...
 - No log goes to stdout (stdout is the protocol).
 - Full contract in [006](006-mcp-contract.md).
 
-### 3.8 Future commands (do not implement in v0.1)
+### 3.8 `nethr quarantine` (Phase 5; implemented)
 
-`nethr rules status`, `nethr quarantine ...`, `nethr sandbox ...`,
-`nethr config show`. They enter only when there is a spec/ADR and a real case.
+```
+nethr quarantine add <PATH> [--move] [--note <TEXT>]
+nethr quarantine list
+nethr quarantine show <SHA256>
+nethr quarantine restore <SHA256> --to <PATH>
+nethr quarantine delete <SHA256> --yes
+nethr scan --quarantined <SHA256> [scan options]
+```
+
+Normative contract (store layout, permissions, errors, JSON kinds
+`quarantine_add`/`quarantine_list`/`quarantine_entry`/`quarantine_restore`/
+`quarantine_delete`) in [008](008-sandbox-and-quarantine.md) §2. Formats:
+`text` (default) and `json`. `--quarantined` conflicts with `PATH`
+arguments.
+
+### 3.9 Future commands
+
+`nethr rules status`, `nethr sandbox ...` (spec 008 §3, accepted; not
+implemented), `nethr config show`. They enter only when there is a spec/ADR
+and a real case.
 
 ## 4. JSON models
 

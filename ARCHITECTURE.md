@@ -4,8 +4,9 @@
 > VirusTotal engines, the ZIP analyzer, the script heuristics, the HTML
 > report, `rules update` (`src/rules.rs`), the MCP stdio adapter
 > (`src/mcp.rs`), and the Phase 4 document analyzers (`pdf`, `ole`, `ooxml`)
-> with in-memory ZIP entry scanning**. Quarantine and the sandbox (spec 008,
-> ADR-0015) are proposed and not implemented; specs and ADRs are still drafts/proposals pending
+> with in-memory ZIP entry scanning, and the quarantine store
+> (`src/quarantine.rs`)**. The sandbox client (spec 008 §3) is not
+> implemented; specs and ADRs are still drafts/proposals pending
 > acceptance unless marked accepted. This document describes the
 > architecture as built and the rules the implementation follows.
 
@@ -81,6 +82,7 @@ The diagram shows the logical layers. The implemented source modules
 | `report` | JSON (via serde), Markdown, HTML (`report::html`, CSP, no script), and text renderers; escaping/sanitization | `domain`, `error`, `security` |
 | `app` | use cases (scan/batch, hash, history, report, engine status); path walking; composition | `config`, `domain`, `engines`, `error`, `pipeline`, `security`, `storage`, `verdict` |
 | `cli` | clap definition, error → exit code mapping, stdout rendering, atomic `--output` | `app`, `config`, `domain`, `error`, `report`, `security` |
+| `quarantine` | content-addressed store under `<data_dir>/quarantine`: verified copy, read-only objects, metadata JSON, `events.jsonl`, restore to a new path; never opens a sample except as bytes | `error`, `pipeline` (timestamp), `security` |
 | `mcp` | `rmcp` stdio server (`src/mcp.rs`): tool catalog and input types, root confinement via `security::RootPolicy`, every core call via `spawn_blocking`, scans and rule updates serialized by an async mutex | `app`, `config`, `domain`, `error`, `report`, `security` |
 
 Dependency rules:

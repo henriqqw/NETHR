@@ -5,12 +5,14 @@ JSON and an MCP (stdio) server for agents.
 
 ## Status
 
-> **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
+> **Status (2026-12-22): Phase 1 completed; the mandatory HashDB and
 > VirusTotal engines (ADR-0012), the external ClamAV engine (ADR-0004), and the
 > read-only ZIP analyzer (ADR-0010), the script heuristics, the HTML report,
 > and controlled `rules update` complete Phase 2; the MCP stdio server
-> completes Phase 3.** No release has been published. Validated with Rust
-> 1.98.0 on Windows 10 x86_64 (185 tests) and Linux x86_64 (188 tests,
+> completes Phase 3; Phase 4 adds document analyzers and ZIP entry scanning;
+> Phase 5 adds quarantine (the sandbox client is not implemented).** No
+> release has been published. Validated with Rust
+> 1.98.0 on Windows 10 x86_64 (206 tests) and Linux x86_64 (209 tests,
 > including the real EICAR match): fmt and clippy `-D warnings`
 > pass on both; `cargo test --locked` passes; the Windows release build passes
 > and MSRV 1.95 checks pass on Linux; `cargo audit` reports no vulnerabilities
@@ -36,6 +38,14 @@ JSON and an MCP (stdio) server for agents.
   CSP and no script. Controlled `rules update` from a directory or an
   explicit URL with a mandatory SHA-256: strict compilation, versioned sets,
   atomic `active.json` swap, previous set kept on failure.
+- **Documents and archives:** PDF (JavaScript, launch/auto actions, embedded
+  files, `#xx` name obfuscation, compressed object streams), OLE/VBA macros
+  (auto-exec and suspicious calls), OOXML (macros, remote templates, DDE,
+  ActiveX), and in-memory scanning of ZIP entries with YARA-X, HashDB, and
+  the script/document analyzers.
+- **Quarantine:** `nethr quarantine` keeps verified, read-only,
+  content-addressed copies with origin metadata and an event log; restore
+  only to a new path; `scan --quarantined` re-analyzes a stored object.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
 - **AI-native:** `nethr mcp serve` runs an MCP (stdio) server with typed
@@ -88,6 +98,10 @@ nethr report <analysis_id> --format markdown --output report.md
 nethr report <analysis_id> --format html --output report.html
 nethr rules update --from ./my-rules
 nethr rules update --from https://example.invalid/rules.zip --sha256 <hex>
+nethr quarantine add suspicious.bin --note "ticket 42"
+nethr quarantine list
+nethr scan --quarantined <sha256>
+nethr quarantine restore <sha256> --to ./restored.bin
 nethr engines status --format json
 nethr --version --format json
 ```
@@ -174,8 +188,9 @@ and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
 are verified without a real ClamAV installation. Phase 2 is implemented.
 Phase 3 (MCP stdio server) is implemented. Phase 4 is implemented for
 documents (PDF, OLE/VBA, OOXML) and in-memory scanning of ZIP entries; LIEF
-was evaluated and not adopted (ADR-0014). Phase 5 (sandbox/quarantine) is
-specified (spec 008, ADR-0015) and awaits approval; it is not implemented. Details and criteria in
+was evaluated and not adopted (ADR-0014). Phase 5 is accepted (spec 008,
+ADR-0015): quarantine is implemented; the client for the self-hosted sandbox
+is not implemented yet. Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 
 ## License
