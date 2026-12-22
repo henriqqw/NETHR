@@ -6,10 +6,10 @@ JSON and planned MCP integration.
 ## Status
 
 > **Status (2026-12-21): Phase 1 completed; the mandatory HashDB and
-> VirusTotal engines (ADR-0012) and the external ClamAV engine (ADR-0004) are
-> implemented ahead of the rest of Phase 2.** No release has been published.
-> Validated with Rust 1.98.0 on Windows 10 x86_64 (121 tests) and Linux x86_64
-> (124 tests, including the real EICAR match): fmt and clippy `-D warnings`
+> VirusTotal engines (ADR-0012), the external ClamAV engine (ADR-0004), and the
+> read-only ZIP analyzer (ADR-0010) are implemented ahead of the rest of Phase 2.** No release has been published.
+> Validated with Rust 1.98.0 on Windows 10 x86_64 (139 tests) and Linux x86_64
+> (142 tests, including the real EICAR match): fmt and clippy `-D warnings`
 > pass on both; `cargo test --locked` passes; the Windows release build passes
 > and MSRV 1.95 checks pass on Linux; `cargo audit` reports no vulnerabilities
 > or warnings and `cargo deny` passes. ClamAV's protocol paths are verified
@@ -17,8 +17,8 @@ JSON and planned MCP integration.
 > installed, so that optional test reported `SKIPPED:`. CI runs on Windows and
 > Linux; its first run on `main` passed (run 50880078395, 13m11s), and the
 > ClamAV run passed (run 50899562154, 2m37s). Details in
-> [TESTING.md](TESTING.md) §9. ZIP, script heuristics, HTML, `rules update`, and
-> MCP remain planned.
+> [TESTING.md](TESTING.md) §9. Script heuristics, HTML, `rules update`, and MCP
+> remain planned.
 
 ## What NETHR is
 
@@ -27,8 +27,9 @@ JSON and planned MCP integration.
   YARA-X, external ClamAV (clamd INSTREAM or `clamscan` with the sample on
   stdin), local HashDB, opt-in VirusTotal SHA-256 lookup (hash only; no
   upload), verdict and coverage, SQLite history, and JSON/Markdown/text
-  reports. **Planned (Phase 2):** ZIP, script heuristics, `rules update`, and
-  HTML.
+  reports, and a read-only ZIP analyzer (entry listing, LIM-009 bomb guards,
+  in-memory integrity verification; nothing is extracted). **Planned
+  (Phase 2):** script heuristics, `rules update`, and HTML.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
 - **AI-native (planned, Phase 3):** MCP (stdio) server with typed tools so
@@ -106,7 +107,7 @@ Full contract (flags, JSON, errors, exit codes):
 
 ```
 input → path/limits policy → content-based identification → hashes
-        → static analyzers (PE/ELF/strings/indicators; later ZIP/scripts/documents)
+        → static analyzers (PE/ELF/ZIP/strings/indicators; later scripts/documents)
         → engines (YARA-X, ClamAV, HashDB, VirusTotal)
         → verdict + coverage → SQLite (snapshot) → JSON/Markdown/text (HTML later)
 ```
@@ -151,7 +152,7 @@ tests passed). Phase 1 (static core + YARA-X + SQLite + CLI) is implemented,
 together with the mandatory HashDB, VirusTotal, and external ClamAV engines,
 and its exit criteria are verified on Windows and Linux. ClamAV protocol paths
 are verified without a real ClamAV installation. Next: the rest of Phase 2
-(ZIP, scripts, `rules update`, HTML), Phase 3 (MCP), Phase 4
+(scripts, `rules update`, HTML), Phase 3 (MCP), Phase 4
 (documents/LIEF), and Phase 5 (sandbox/quarantine). Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 

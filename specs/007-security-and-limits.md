@@ -315,5 +315,5 @@ then, record the contact in `SECURITY.md` at the start of Phase 1.
 - No sample bytes are sent by HashDB or VirusTotal; VirusTotal sends only the
   SHA-256 and API key.
 - HashDB, VirusTotal, and ClamAV security tests are implemented and verified in
-  the current build (see `TESTING.md`); `rules update`, ZIP, script, HTML, and
-  MCP criteria remain for their phases or planned deliverables.
+  the current build (see `TESTING.md`), and so are the ZIP analyzer guards
+  (`tests/analyzer_zip.rs`); `rules update`, script, HTML, and MCP criteria remain for their phases or planned deliverables.

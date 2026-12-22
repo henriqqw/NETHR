@@ -49,7 +49,7 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `toml` | 1.2.3 | MIT/Apache-2.0 | 1 | TOML configuration (ADR-0011) |
 | `directories` | 6.0.0 | MIT/Apache-2.0 | 1 | Per-platform local data directory |
 | `schemars` | 1.2.3 | MIT | 3 | JSON Schema derived from types for MCP and exported in `schemas/` |
-| `zip` | 9.10.0 (minimal read/deflate features) | MIT | 2 | ZIP inspection without extraction (ADR-0010) |
+| `zip` | 9.10.0, `default-features = false`, feature `deflate-flate2-zlib-rs` | MIT | 2 (in use) | ZIP listing and in-memory verification without extraction (ADR-0010); already a transitive dependency, so it added no package to `Cargo.lock` |
 | `ureq` | 3.6.0 | MIT/Apache-2.0 | 1 (VirusTotal) / 2 (`rules update`) | Blocking HTTPS for `rules update --from URL` and the VirusTotal SHA-256 lookup; no tokio in the core |
 | `rmcp` | 3.16.0 (features `server`, `transport-io`, macros/default) | Apache-2.0 | 3 | Official Rust MCP SDK (ADR-0009) |
 | `tokio` | 1.55.0 (features `rt-multi-thread`, `macros`, `io-std`, `signal`) | MIT | 3 | Runtime for the MCP server only |

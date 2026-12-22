@@ -7,10 +7,10 @@ Order: `README.md` → `specs/README.md` and area specs → relevant `ADR/` →
 `SECURITY.md` → `CONTRIBUTING.md`.
 
 Status as of 2026-12-21: **Phase 1 completed, plus the ClamAV, HashDB, and
-VirusTotal engines** (see `ROADMAP.md`). The CLI commands `scan`/`analyze`,
+VirusTotal engines and the read-only ZIP analyzer** (see `ROADMAP.md`). The CLI commands `scan`/`analyze`,
 `hash`, `history`, `report`, and `engines status` exist; tests pass on Windows
-and Linux, and CI runs both (`TESTING.md` §9). ZIP, script heuristics, HTML,
-`rules update`, and MCP do **not** exist yet; do not claim them before
+and Linux, and CI runs both (`TESTING.md` §9). Script heuristics, HTML,
+`rules update`, MCP, and scanning of ZIP entry content do **not** exist yet; do not claim them before
 implementing them. The next work is the rest of Phase 2.
 
 ## 2. Mandatory workflow

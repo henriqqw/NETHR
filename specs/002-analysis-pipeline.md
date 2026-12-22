@@ -286,7 +286,9 @@ writes an entry to disk (ADR-0010). Its findings use `source.type: zip` and
 | `zip:entry_integrity` | streaming verification failed: decompressed size differs from the header, CRC mismatch, or decode error | `low` | `high` |
 | `zip:malformed_archive` | end of central directory or central directory unreadable; also records `FORMAT_MALFORMED`, check status `error` | `low` | `high` |
 
-A completed `zip` check counts as detection-capable (§6). Entry content is not
+Categories: `heuristic` for `path_traversal` and `symlink_entry`, `metadata` for
+`encrypted_entries`, and `format_anomaly` for the others. A completed `zip`
+check counts as detection-capable (§6). Entry content is not
 scanned by other engines in Phase 2 (Phase 4).
 
 ### 5.4 Script heuristics (Phase 2)

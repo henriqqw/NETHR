@@ -2,9 +2,9 @@
 
 Status as of 2026-12-21: **Gate G0 passed; Phase 1 completed (all
 `specs/001` §11 exit criteria verified on Windows and Linux); the ClamAV,
-HashDB, and VirusTotal engines from Phase 2 are implemented early. Next: the
-rest of Phase 2 (ZIP analyzer, script heuristics, HTML report, `rules
-update`).** Phase 0 (specification) is complete as a draft. No dates; each
+HashDB, and VirusTotal engines and the ZIP analyzer from Phase 2 are
+implemented early. Next: the
+rest of Phase 2 (script heuristics, HTML report, `rules update`).** Phase 0 (specification) is complete as a draft. No dates; each
 phase ends with verifiable criteria and starts only after the previous one is
 accepted.
 
@@ -130,7 +130,8 @@ planned):
    environment-only API key, status without network, and local fake HTTP
    server tests (no real network, no real API key;
    `tests/engines_virustotal.rs`).
-4. Read-only ZIP analyzer with `LIM-009` guards; no extraction.
+4. **Done.** Read-only ZIP analyzer with `LIM-009` guards; no extraction
+   (`src/analyze/zip.rs`, `tests/analyzer_zip.rs`; spec 002 §5.3.1).
 5. Conservative, tested script heuristics (PowerShell/JS/shell).
 6. Self-contained HTML report with CSP and escaping.
 7. `rules update` local (DIR) and remote (HTTPS + SHA-256 + safe ZIP),

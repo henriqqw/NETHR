@@ -42,6 +42,7 @@
 | Real ClamAV integration | real `clamd`/`clamscan` with EICAR using a local ClamAV installation | optional, gated by `NETHR_TEST_CLAMAV=1` in `tests/engines_clamav.rs`; Docker not automated (implemented, not run locally) |
 | HashDB engine | format validation with line numbers, duplicates, digest, match/non-match, `LIM-013` bounds → `HASHDB_LIMIT`, status, `ENGINE_ERROR` | `src/engines/hashdb.rs` unit tests + `tests/engines_hashdb.rs` (implemented) |
 | VirusTotal engine | local fake HTTP server: 200 malicious/suspicious/clean, 404, 401/403, 429, malformed JSON/missing stats, timeout, missing key, disabled, base URL validation, response size limit, no upload, key never in output/logs | `src/engines/virustotal.rs` unit tests + `tests/engines_virustotal.rs` (implemented) |
+| ZIP analyzer | listing, traversal names, symlink, encryption flag, ratio bomb, entry/total/count limits, understated header size, truncated archive, central directory past the LIM-002 buffer | `src/analyze/zip.rs` unit tests + `tests/analyzer_zip.rs` (implemented) |
 | Rules update | local, URL+checksum (local fake server), malicious ZIP, compilation failure, atomicity, retention | integration (Phase 2) |
 | MCP | real client starts `nethr mcp serve`, lists/calls tools, validates JSON Schema, roots, errors, clean stdout, EOF | integration (Phase 3) |
 | Contract regression | accidental changes to JSON, exit codes, tool names | CI |
@@ -57,8 +58,10 @@
   valid enough for the expected fields and variants with truncated/invalid
   coordinates.
 - **ZIP:** generated at runtime with the `zip` crate (normal entries, names with
-  `../`, absolute path, entry declaring a giant size, high ratio, encrypted ZIP,
-  truncated central directory).
+  `../`, absolute path, drive prefix, control characters, symlink, high ratio,
+  over-limit entry/total/count, truncated end of central directory). Hostile
+  variants patch header bytes in memory: the encryption flag and an
+  understated uncompressed size. No archive file is committed.
 - **Scripts:** synthetic positive and negative texts for each heuristic.
 - **EICAR:** standard string assembled in code in the test (not committed as a
   file) for YARA and ClamAV.
@@ -193,6 +196,25 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-21 — ZIP analyzer (ADR-0010)
+
+Code: commit `7984aa5` (read-only ZIP analyzer, `tests/analyzer_zip.rs`).
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **139 passed**, 0 failed (57 unit + 82 integration) | **142 passed**, 0 failed (56 unit + 86 integration), with `NETHR_REQUIRE_EICAR=1` |
+| `tests/analyzer_zip.rs` | 11 passed | 11 passed |
+| `cargo build --release --locked` | exit 0; 29 s incremental; `nethr.exe` 32,865,280 bytes | — |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo deny check` 0.22.3 | advisories, bans, licenses, sources ok | — |
+| `cargo audit` 0.23.0 | exit 0; 354 packages (unchanged: `zip` was already a transitive dependency) | — |
+
+The platform difference in counts comes from `cfg`-gated tests (Windows ADS
+unit test; Unix-only ClamAV socket tests). The Windows EICAR match still
+reports `SKIPPED:` (Defender). CI for this commit runs on the next push.
 
 ### 2026-12-21 — ClamAV external engine (ADR-0004)
 

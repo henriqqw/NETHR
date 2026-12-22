@@ -8,7 +8,7 @@ contributing, read `README.md`, `specs/README.md`, `ARCHITECTURE.md`,
 
 Phase 1 (static core, YARA-X, SQLite, CLI) is implemented together with the
 HashDB and VirusTotal engines, and is completed (verified on Windows and
-Linux; CI in `.github/workflows/ci.yml`). The next implementation work is the rest of Phase 2 (ClamAV, ZIP, script
+Linux; CI in `.github/workflows/ci.yml`). The next implementation work is the rest of Phase 2 (script
 heuristics, HTML, `rules update`); see `ROADMAP.md`. Current test results are
 in `TESTING.md` §9.
 

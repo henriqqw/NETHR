@@ -65,7 +65,16 @@ The project has no release yet; the version follows SemVer when published.
   probe and selection behavior, and an optional real-EICAR test gated by
   `NETHR_TEST_CLAMAV=1` (requires a local ClamAV; Docker not automated).
 - Test suite covering the CLI contract, engines, and the security matrix:
-  121 tests on Windows, 124 on Linux; results in `TESTING.md` §9.
+  139 tests on Windows, 142 on Linux; results in `TESTING.md` §9.
+- Read-only ZIP analyzer (FR-015, ADR-0010 accepted): lists entries from the
+  central directory with `metadata.zip`, applies the LIM-009 guards in order
+  (declared entry count before parsing, entry size, ratio from 1 MiB up,
+  declared total), and verifies eligible entries by decompressing them into an
+  in-memory counting sink. Nothing is extracted to disk. Findings:
+  `zip:path_traversal`, `zip:symlink_entry`, `zip:encrypted_entries`,
+  `zip:archive_limit` (+ `ARCHIVE_LIMIT`), `zip:entry_integrity`,
+  `zip:malformed_archive`. `metadata.zip` is additive; `schema_version` is
+  unchanged.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.
@@ -96,8 +105,8 @@ The project has no release yet; the version follows SemVer when published.
   verified against fake protocol servers and a fake `clamscan`; a real ClamAV
   was not installed, so the optional real test reported `SKIPPED:`. Real
   VirusTotal requests are not verified.
-- ZIP, script heuristics, HTML, `rules update`, and MCP are not implemented
-  yet.
+- Script heuristics, HTML, `rules update`, and MCP are not implemented yet.
+  ZIP entry content is not scanned by the engines (Phase 4).
 - Project license adopted as `MIT OR Apache-2.0` with `LICENSE-MIT` and
   `LICENSE-APACHE`; `Cargo.toml` declares the SPDX expression and `deny.toml`
   now validates the crate license instead of ignoring it.
