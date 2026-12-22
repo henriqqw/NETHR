@@ -291,16 +291,35 @@ Categories: `heuristic` for `path_traversal` and `symlink_entry`, `metadata` for
 check counts as detection-capable (§6). Entry content is not
 scanned by other engines in Phase 2 (Phase 4).
 
-### 5.4 Script heuristics (Phase 2)
+### 5.4 Script heuristics (Phase 2; implemented)
 
-Conservative and by default `medium`/`low`, never `critical`. Initial rules:
-`script.powershell.encoded_command` (`-EncodedCommand`/`-enc` parameter with a
-base64 blob), `script.powershell.download_cradle` (`IEX` + `DownloadString`/
-`Invoke-WebRequest`/`WebClient`), `script.shell.curl_pipe` (download followed by
-execution via pipe), `script.javascript.eval_decode` (`eval` + `atob`/`unescape`
-in short text), `script.generic.base64_blob` (long base64 blob in script). Each
-with truncated evidence and a positive/negative test. The blob length threshold
-is a documented and tested constant.
+Conservative and by default `medium`/`low`, never `critical`. The `script`
+analyzer runs on every `script.*` format and applies every rule to it, because
+scripts routinely invoke other interpreters (a batch file that starts
+`powershell -enc`, a Python script that runs `curl | sh`). Rules run line by
+line on the text decoded as lossy UTF-8. The PowerShell, shell, and blob rules
+are case-insensitive; the JavaScript and Python rules are case-sensitive like
+those languages, so an ordinary `function (s) { … }` is not `Function(`. A line whose trimmed text
+starts with the format's line-comment marker is skipped: `#` for PowerShell,
+shell, and Python; `//` for JavaScript; `rem ` or `::` for batch. Block
+comments are not recognized.
+
+| `finding_key` | Condition (all on one line unless stated) | Severity | Confidence |
+|---|---|---|---|
+| `script:powershell.encoded_command` | `powershell` or `pwsh`, then a parameter that is `-ec` or a prefix of `-encodedcommand` of at least `-e` (`/` also accepted), followed by a base64 run of at least 16 characters | `medium` | `medium` |
+| `script:powershell.download_cradle` | `iex` or `invoke-expression` together with one of `downloadstring`, `downloaddata`, `downloadfile`, `net.webclient`, `invoke-webrequest`, `iwr`, `invoke-restmethod`, `irm`, `start-bitstransfer` | `medium` | `medium` |
+| `script:shell.curl_pipe` | `curl` or `wget` piped into a shell (`sh`, `bash`, `zsh`, `dash`, `ksh`, optionally via `sudo` or `/bin/`, `/usr/bin/`), or a shell run on `$(curl …)` / `<(curl …)` | `medium` | `medium` |
+| `script:javascript.eval_decode` | `eval(` or `Function(` followed on the same line, within 256 bytes, by `atob(`, `unescape(`, or `String.fromCharCode(` | `medium` | `medium` |
+| `script:python.exec_decode` | `exec(` or `eval(` followed on the same line, within 256 bytes, by `b64decode`, `zlib.decompress`, `marshal.loads`, `codecs.decode`, or `bytes.fromhex` | `medium` | `medium` |
+| `script:generic.base64_blob` | a run of at least `BASE64_BLOB_MIN_LEN` = 512 characters from `[A-Za-z0-9+/]` (optionally `=`-padded) containing an uppercase letter, a lowercase letter, and a digit | `low` | `low` |
+
+Each rule yields at most one finding with `category: heuristic`,
+`source.type: script`, `source.name: script`, and up to 5 evidence items (the
+matching line with the byte offset of its start, or the blob with the offset
+of its first character; sanitized and truncated to `max_evidence_bytes`). A blob split across lines (PEM style) is not a
+single run. UTF-16 scripts are identified as `binary` (§3) and are not
+analyzed by these rules. A completed `script` check counts as
+detection-capable (§6).
 
 ### 5.5 HashDB (mandatory; implemented)
 

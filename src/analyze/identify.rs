@@ -175,6 +175,11 @@ pub fn identify(buf: &[u8], path: &Path) -> FormatInfo {
     info(FORMAT_BINARY, Some(&mime), "Binary data")
 }
 
+/// True for the `script.*` formats handled by the script analyzer.
+pub fn is_script(format_id: &str) -> bool {
+    format_id.starts_with("script.")
+}
+
 /// True when this format has a format-specific analyzer implemented in Phase 1.
 pub fn has_phase1_analyzer(format_id: &str) -> bool {
     matches!(

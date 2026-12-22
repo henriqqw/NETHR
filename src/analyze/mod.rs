@@ -1,9 +1,11 @@
-//! Static analyzers: format identification, strings, PE, ELF, ZIP, and indicators.
+//! Static analyzers: format identification, strings, PE, ELF, ZIP, scripts, and
+//! indicators.
 
 pub mod elf;
 pub mod identify;
 pub mod indicators;
 pub mod pe;
+pub mod script;
 pub mod strings;
 pub mod zip;
 

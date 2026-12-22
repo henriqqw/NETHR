@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_PE, FORMAT_ZIP};
-use crate::analyze::{elf, indicators, pe, strings, zip};
+use crate::analyze::{elf, indicators, pe, script, strings, zip};
 use crate::config::{Config, EffectiveLimits, EngineId};
 use crate::domain::{
     Analysis, AnalysisMetadata, CheckKind, CheckRun, CheckStatus, Coverage, EngineState, Finding,
@@ -256,12 +256,26 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
             rule_count: None,
             findings_count: count,
         });
+    } else if identify::is_script(&format.id) {
+        let start = Instant::now();
+        let result =
+            script::analyze_script(&buffer, &format.id, ctx.config.limits.max_evidence_bytes);
+        let duration = elapsed_ms(start);
+        let count = result.findings.len() as u32;
+        findings.extend(result.findings);
+        checks.push(CheckRun {
+            kind: CheckKind::Analyzer,
+            name: "script".to_string(),
+            status: result.status,
+            version: None,
+            detail: None,
+            duration_ms: duration,
+            ruleset_digest: None,
+            rule_count: None,
+            findings_count: count,
+        });
     } else if !identify::has_phase1_analyzer(&format.id) {
-        let analyzer_name = if format.id.starts_with("script.") {
-            "script"
-        } else {
-            format.id.as_str()
-        };
+        let analyzer_name = format.id.as_str();
         limitations.push(Limitation::new(
             "FORMAT_ANALYZER_UNAVAILABLE",
             format!(
