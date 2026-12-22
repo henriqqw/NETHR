@@ -54,8 +54,8 @@ choose the script label after textual content is confirmed.
 | `pe` | `MZ` signature and `PE\0\0` signature at the offset pointed to by `e_lfanew`, within limits | `pe` |
 | `elf` | `\x7fELF` signature | `elf` |
 | `zip` | local file header, central directory, or empty archive signature | `zip` (Phase 2) |
-| `pdf` | `%PDF-` in the first 1024 bytes | `pdf` (Phase 4) |
-| `ole` | D0 CF 11 E0 A1 B1 1A E1 signature | `ole` (Phase 4) |
+| `pdf` | `%PDF-` in the first 1024 bytes | `pdf` (Phase 4; implemented, §5.7) |
+| `ole` | D0 CF 11 E0 A1 B1 1A E1 signature | `ole` (Phase 4; implemented, §5.8) |
 | `script.powershell` \| `script.javascript` \| `script.python` \| `script.shell` \| `script.batch` | textual content + shebang/language markers or known extension as a hint | `script` (Phase 2) |
 | `text` | mostly readable textual content, without a recognized format | `strings` |
 | `binary` | none of the above | `strings` |
@@ -189,7 +189,9 @@ spec): `ANALYSIS_BYTES_TRUNCATED`, `STRINGS_TRUNCATED`,
 `INDICATORS_TRUNCATED`, `FINDINGS_TRUNCATED`, `ENGINE_TIMEOUT`, `ENGINE_ERROR`,
 `ENGINE_UNAVAILABLE`, `ARCHIVE_LIMIT`, `FORMAT_MALFORMED`,
 `FORMAT_ANALYZER_UNAVAILABLE`, `RULES_EMPTY`, `RULES_COMPILE_ERROR`,
-`RULES_LIMIT`, `HASHDB_LIMIT`, `WALK_DEPTH_LIMIT`.
+`RULES_LIMIT`, `HASHDB_LIMIT`, `WALK_DEPTH_LIMIT`; Phase 4 adds
+`PDF_STREAM_LIMIT`, `VBA_SOURCE_UNREADABLE`, `OOXML_PART_LIMIT`,
+`ARCHIVE_ENTRIES_NOT_SCANNED`, and `ARCHIVE_ENTRY_ERROR` (§5.7–§5.10).
 
 ### 4.4 Analysis metadata
 
@@ -289,7 +291,8 @@ writes an entry to disk (ADR-0010). Its findings use `source.type: zip` and
 Categories: `heuristic` for `path_traversal` and `symlink_entry`, `metadata` for
 `encrypted_entries`, and `format_anomaly` for the others. A completed `zip`
 check counts as detection-capable (§6). Entry content is not
-scanned by other engines in Phase 2 (Phase 4).
+scanned by other engines in Phase 2; Phase 4 adds the OOXML analyzer (§5.9)
+and in-memory entry scanning (§5.10).
 
 ### 5.4 Script heuristics (Phase 2; implemented)
 
@@ -396,6 +399,107 @@ detection-capable (§6).
   enabled via configuration in `auto`; it sends only the SHA-256 and API key to
   `api_base_url`; no upload, no telemetry.
 
+### 5.7 PDF analyzer (Phase 4; implemented)
+
+Source `{ "type": "document", "name": "pdf" }`. The analyzer never renders,
+executes, or follows anything in the document: it reads PDF *names* (tokens
+starting with `/`) from the analysis buffer (LIM-002) and from the decoded
+content of `/Type /ObjStm` object streams with a single `/FlateDecode`
+filter, inflated in memory. Name escapes (`#xx`) are decoded before
+matching, so `/J#61vaScript` counts as `/JavaScript`.
+
+| `finding_key` | Condition | Severity | Category |
+|---|---|---|---|
+| `document:pdf.javascript` | name `/JavaScript` or `/JS` | `medium` | `heuristic` |
+| `document:pdf.launch_action` | name `/Launch` | `medium` | `heuristic` |
+| `document:pdf.name_obfuscation` | a matched name was written with `#xx` escapes | `medium` | `heuristic` |
+| `document:pdf.auto_action` | name `/OpenAction` or `/AA` | `low` | `heuristic` |
+| `document:pdf.embedded_file` | name `/EmbeddedFile` | `low` | `heuristic` |
+| `document:pdf.rich_media` | name `/RichMedia` or `/XFA` | `low` | `heuristic` |
+| `document:pdf.encrypted` | name `/Encrypt` | `info` | `metadata` |
+
+Confidence is `medium` for all. Evidence: the matched name (as written, up to
+5 occurrences) with its offset in the file, or `null` inside an object stream.
+Object streams: at most 256 are decoded, together at most LIM-002 bytes of
+output. An object stream that cannot be decoded (other or several filters,
+inflate error, encrypted document, or the limits) records `PDF_STREAM_LIMIT`
+(coverage incomplete), because names inside it were not inspected. Other
+compressed streams (page content, images) are not decoded: they hold no
+dictionary names that drive actions.
+
+### 5.8 OLE analyzer (Phase 4; implemented)
+
+Source `{ "type": "document", "name": "ole" }`. The compound file (CFB) is
+parsed in memory with the `cfb` crate from the analysis buffer; a truncated
+buffer (LIM-002) or a parse error records `FORMAT_MALFORMED` with finding
+`document:ole.malformed` (`low`, `format_anomaly`) and check status `error`.
+At most 4,096 directory entries are walked.
+
+| `finding_key` | Condition | Severity | Category |
+|---|---|---|---|
+| `document:vba.macros` | a VBA project: a storage named `VBA` with a `dir` stream, or a `_VBA_PROJECT_CUR`/`Macros` storage | `low` | `heuristic` |
+| `document:vba.autoexec` | decompressed VBA source declares an auto-run procedure (`AutoOpen`, `Auto_Open`, `AutoExec`, `AutoClose`, `Document_Open`, `Document_Close`, `Workbook_Open`, `Workbook_Activate`) | `medium` | `heuristic` |
+| `document:vba.suspicious_call` | decompressed VBA source uses `Shell`, `WScript.Shell`, `CreateObject`, `URLDownloadToFile`, `MSXML2.XMLHTTP`, `Run`/`Exec` of `powershell`/`cmd`, or `CallByName` | `medium` | `heuristic` |
+| `document:ole.embedded_package` | a `\x01Ole10Native` stream (embedded package/file) | `low` | `heuristic` |
+| `document:ole.encrypted_package` | an `EncryptedPackage` stream (encrypted Office document; content not inspectable) | `info` | `metadata` |
+
+VBA source is recovered from each module stream with the MS-OVBA
+decompression algorithm, starting at the module's source offset read from the
+`dir` stream; at most 64 modules and 4 MiB of decompressed source per file
+are processed. Keyword matching is case-insensitive on whole words, outside
+comment lines (`'` or `Rem`). A module that cannot be decompressed records
+`VBA_SOURCE_UNREADABLE` (coverage incomplete). Evidence: the module name and
+the matching line (sanitized, truncated to LIM-006), at most 5 per finding.
+
+### 5.9 OOXML analyzer (Phase 4; implemented)
+
+Runs on a `zip` sample whose entries include `[Content_Types].xml`; the
+format stays `zip` and a separate `ooxml` check is recorded. Source
+`{ "type": "document", "name": "ooxml" }`. Entries are read in memory under
+LIM-009; XML parts larger than 8 MiB are skipped with `OOXML_PART_LIMIT`
+(coverage incomplete).
+
+| `finding_key` | Condition | Severity | Category |
+|---|---|---|---|
+| `document:vba.macros`, `document:vba.autoexec`, `document:vba.suspicious_call` | entry named `vbaProject.bin` (analyzed as OLE, §5.8) | as §5.8 | `heuristic` |
+| `document:ooxml.external_relationship` | a relationship in a `.rels` part with `TargetMode="External"` whose type ends with `/attachedTemplate`, `/oleObject`, `/frame`, or `/subDocument` (remote template or object) | `medium` | `heuristic` |
+| `document:ooxml.dde_field` | `DDEAUTO` or a `DDE` field instruction in a `word/*.xml` part | `medium` | `heuristic` |
+| `document:ooxml.activex` | an entry under an `activeX/` folder | `low` | `heuristic` |
+| `document:ooxml.ole_embedding` | an entry under an `embeddings/` folder named `oleObject*.bin` | `low` | `heuristic` |
+
+External hyperlinks are not reported (common in benign documents). Evidence:
+the part name and the relationship type/target or field instruction
+(sanitized, truncated), at most 5 per finding.
+
+### 5.10 ZIP entry scanning (Phase 4; implemented)
+
+After the `zip` analyzer, when it listed the archive without tripping a
+LIM-009 guard, each eligible entry is decompressed **in memory** (never to
+disk) and analyzed: regular, not encrypted, not a symlink, verified by the
+streaming check, and within the per-entry limit. The decompressed bytes of all
+scanned entries together are limited to LIM-002 (`max_analysis_bytes`);
+entries past that budget are not scanned and `ARCHIVE_ENTRIES_NOT_SCANNED`
+records how many (coverage incomplete).
+
+On each entry: format identification, then the `script`, `pdf`, or `ole`
+analyzer when the entry format calls for one, YARA-X with the loaded rules,
+and HashDB on the entry SHA-256, each only when that analyzer/engine also
+runs for the archive. PE/ELF metadata, strings, and indicators are not
+extracted from entries. ClamAV is not run per entry (it unpacks archives
+natively when it scans the archive); VirusTotal is not queried per entry (no
+network quota per entry). Nested archives are not expanded (depth 1): an
+entry that is itself a ZIP is scanned by YARA-X/HashDB as bytes only.
+
+Entry findings keep the inner finding with: `finding_key` =
+`<inner finding_key>#entry:<index>` (central-directory index, starting at 0);
+a first evidence item `{ "kind": "archive_entry", "label": "ZIP entry",
+"value": <sanitized entry name>, "offset": null }`; inner evidence offsets are
+relative to the decompressed entry. Severity is unchanged, so an entry that
+matches a critical YARA rule or the HashDB makes the archive `malicious`. A
+`zip-entries` analyzer check records the number of findings; entry analyzer
+or engine errors record `ARCHIVE_ENTRY_ERROR` (coverage incomplete) with the
+entry index.
+
 ## 6. Verdict policy
 
 Policy version: `POLICY_VERSION = "1"` (recorded in the report). The evaluation
@@ -406,7 +510,8 @@ Definition of **check with detection power**: signature engine with
 `status: ok` that effectively examined the file (YARA-X with ≥ 1 rule, ClamAV,
 HashDB loaded with ≥ 1 hash, or a completed VirusTotal SHA-256 lookup — HTTP
 200 or 404) or completed format-specific analyzer (`pe`, `elf`, `zip`, `pdf`,
-`ole`, `script`). `strings` and hash alone **do not** count.
+`ole`, `ooxml`, `zip-entries`, `script`). `strings` and hash alone **do not**
+count.
 
 Precedence:
 

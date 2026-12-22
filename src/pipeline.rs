@@ -12,12 +12,13 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_PE, FORMAT_ZIP};
-use crate::analyze::{elf, indicators, pe, script, strings, zip};
+use crate::analyze::document::DocumentAnalysis;
+use crate::analyze::identify::{self, FORMAT_ELF, FORMAT_OLE, FORMAT_PDF, FORMAT_PE, FORMAT_ZIP};
+use crate::analyze::{elf, indicators, ole, ooxml, pdf, pe, script, strings, zip};
 use crate::config::{Config, EffectiveLimits, EngineId};
 use crate::domain::{
-    Analysis, AnalysisMetadata, CheckKind, CheckRun, CheckStatus, Coverage, EngineState, Finding,
-    Hashes, Limitation, Sample, TOOL_NAME, TOOL_VERSION, ToolInfo, Verdict,
+    Analysis, AnalysisMetadata, CheckKind, CheckRun, CheckStatus, Coverage, EngineState, Evidence,
+    Finding, Hashes, Limitation, Sample, TOOL_NAME, TOOL_VERSION, ToolInfo, Verdict, ZipMetadata,
 };
 use crate::engines::EngineRuntime;
 use crate::engines::yara::YARA_X_VERSION;
@@ -26,6 +27,199 @@ use crate::security::validate_input_path;
 use crate::verdict::compute_verdict;
 
 const READ_CHUNK: usize = 64 * 1024;
+
+/// Read + Seek source for the ZIP analyzers (buffer or reopened file).
+trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
+
+/// The central directory sits at the end of the archive, so a buffer
+/// truncated by LIM-002 cannot hold it: reread the file (spec 007 §2).
+fn open_zip<'a>(
+    path: &Path,
+    buffer: &'a [u8],
+    truncated: bool,
+) -> std::io::Result<Box<dyn ReadSeek + 'a>> {
+    if truncated {
+        Ok(Box::new(File::open(path)?))
+    } else {
+        Ok(Box::new(std::io::Cursor::new(buffer)))
+    }
+}
+
+fn push_document(
+    name: &str,
+    result: DocumentAnalysis,
+    duration_ms: u64,
+    findings: &mut Vec<Finding>,
+    limitations: &mut Vec<Limitation>,
+    checks: &mut Vec<CheckRun>,
+) {
+    limitations.extend(result.limitations);
+    let count = result.findings.len() as u32;
+    findings.extend(result.findings);
+    checks.push(CheckRun {
+        kind: CheckKind::Analyzer,
+        name: name.to_string(),
+        status: result.status,
+        version: None,
+        detail: result.detail,
+        duration_ms,
+        ruleset_digest: None,
+        rule_count: None,
+        findings_count: count,
+    });
+}
+
+/// Rewrites an entry finding per spec 002 §5.10.
+fn entry_finding(mut finding: Finding, index: usize, name: &str) -> Finding {
+    finding.finding_key = format!("{}#entry:{index}", finding.finding_key);
+    let mut evidence = vec![Evidence {
+        kind: "archive_entry".to_string(),
+        label: "ZIP entry".to_string(),
+        value: name.to_string(),
+        offset: None,
+        truncated: false,
+    }];
+    evidence.append(&mut finding.evidence);
+    evidence.truncate(16);
+    finding.evidence = evidence;
+    finding
+}
+
+struct EntryScan {
+    findings: Vec<Finding>,
+    limitations: Vec<Limitation>,
+    scanned: usize,
+}
+
+/// In-memory scanning of eligible ZIP entries (spec 002 §5.10).
+fn scan_zip_entries(
+    reader: Box<dyn ReadSeek + '_>,
+    meta: &ZipMetadata,
+    ctx: &PipelineContext<'_>,
+) -> EntryScan {
+    let mut scan = EntryScan {
+        findings: Vec::new(),
+        limitations: Vec::new(),
+        scanned: 0,
+    };
+    let mut archive = match ::zip::ZipArchive::new(reader) {
+        Ok(archive) => archive,
+        Err(err) => {
+            scan.limitations.push(Limitation::new(
+                "ARCHIVE_ENTRY_ERROR",
+                format!("ARCHIVE_ENTRY_ERROR: archive could not be reopened ({err})"),
+            ));
+            return scan;
+        }
+    };
+    let budget = ctx.config.limits.max_analysis_bytes;
+    let max_evidence = ctx.config.limits.max_evidence_bytes;
+    let timeout = Duration::from_secs(ctx.config.limits.engine_timeout_seconds);
+    let yara_rules = if ctx.engines.wants_yara() {
+        ctx.engines.yara.rules.as_ref()
+    } else {
+        None
+    };
+    let hashdb = ctx.engines.wants_hashdb() && ctx.engines.hashdb.hashes.is_some();
+    let mut spent = 0u64;
+    let mut not_scanned = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    for (index, entry) in meta.entries.iter().enumerate() {
+        let eligible = !entry.is_dir
+            && !entry.is_symlink
+            && !entry.encrypted
+            && entry.verified
+            && entry.uncompressed_size <= ctx.config.archive.max_entry_bytes;
+        if !eligible {
+            continue;
+        }
+        if spent.saturating_add(entry.uncompressed_size) > budget {
+            not_scanned += 1;
+            continue;
+        }
+        let mut bytes = Vec::new();
+        let read = archive
+            .by_index(index)
+            .map_err(|err| err.to_string())
+            .and_then(|file| {
+                file.take(entry.uncompressed_size + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|err| err.to_string())
+            });
+        if let Err(err) = read {
+            errors.push(format!(
+                "entry {index}: {}",
+                crate::security::sanitize_inline(&err)
+            ));
+            continue;
+        }
+        spent += bytes.len() as u64;
+        scan.scanned += 1;
+        let format = identify::identify(&bytes, Path::new(&entry.name));
+        let mut inner: Vec<Finding> = Vec::new();
+        let mut document: Option<DocumentAnalysis> = None;
+        if identify::is_script(&format.id) {
+            inner.extend(script::analyze_script(&bytes, &format.id, max_evidence).findings);
+        } else if format.id == FORMAT_PDF {
+            document = Some(pdf::analyze_pdf(&bytes, budget as usize, max_evidence));
+        } else if format.id == FORMAT_OLE {
+            document = Some(ole::analyze_ole(&bytes, false, max_evidence));
+        }
+        if let Some(result) = document {
+            inner.extend(result.findings);
+            for limitation in result.limitations {
+                scan.limitations.push(Limitation::new(
+                    &limitation.code,
+                    format!("{} (ZIP entry {index})", limitation.detail),
+                ));
+            }
+        }
+        if let Some(rules) = yara_rules {
+            match crate::engines::yara::scan_bytes(rules, &bytes, timeout, max_evidence) {
+                Ok(found) => inner.extend(found),
+                Err(crate::engines::yara::YaraScanError::Timeout) => {
+                    errors.push(format!("entry {index}: YARA-X timeout"));
+                }
+                Err(crate::engines::yara::YaraScanError::Error(err)) => {
+                    errors.push(format!("entry {index}: YARA-X error {err}"));
+                }
+            }
+        }
+        if hashdb {
+            let sha256 = hex::encode(Sha256::digest(&bytes));
+            inner.extend(crate::engines::hashdb::match_finding(
+                &ctx.engines.hashdb,
+                &sha256,
+            ));
+        }
+        scan.findings.extend(
+            inner
+                .into_iter()
+                .map(|finding| entry_finding(finding, index, &entry.name)),
+        );
+    }
+    if not_scanned > 0 {
+        scan.limitations.push(Limitation::new(
+            "ARCHIVE_ENTRIES_NOT_SCANNED",
+            format!(
+                "ARCHIVE_ENTRIES_NOT_SCANNED: {not_scanned} entry(ies) beyond the {budget}-byte in-memory scan budget (LIM-002)"
+            ),
+        ));
+    }
+    if !errors.is_empty() {
+        let shown: Vec<&str> = errors.iter().take(5).map(String::as_str).collect();
+        scan.limitations.push(Limitation::new(
+            "ARCHIVE_ENTRY_ERROR",
+            format!(
+                "ARCHIVE_ENTRY_ERROR: {} ({})",
+                errors.len(),
+                shown.join("; ")
+            ),
+        ));
+    }
+    scan
+}
 
 pub struct PipelineContext<'a> {
     pub config: &'a Config,
@@ -230,17 +424,16 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         });
     } else if format.id == FORMAT_ZIP {
         let start = Instant::now();
-        // The central directory sits at the end of the archive, so a buffer
-        // truncated by LIM-002 cannot hold it: reread the file (spec 007 §2).
-        let result = if truncated {
-            match File::open(path) {
-                Ok(file) => zip::analyze_zip(file, &ctx.config.archive),
-                Err(err) => zip::unreadable(&err.to_string()),
-            }
-        } else {
-            zip::analyze_zip(std::io::Cursor::new(buffer.as_slice()), &ctx.config.archive)
+        let result = match open_zip(path, &buffer, truncated) {
+            Ok(reader) => zip::analyze_zip(reader, &ctx.config.archive),
+            Err(err) => zip::unreadable(&err.to_string()),
         };
         let duration = elapsed_ms(start);
+        let guard_tripped = result
+            .limitations
+            .iter()
+            .any(|limitation| limitation.code == "ARCHIVE_LIMIT");
+        let listing_ok = result.status == CheckStatus::Ok && !guard_tripped;
         limitations.extend(result.limitations);
         let count = result.findings.len() as u32;
         findings.extend(result.findings);
@@ -256,6 +449,105 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
             rule_count: None,
             findings_count: count,
         });
+        if let (true, Some(meta)) = (listing_ok, metadata_out.zip.as_ref()) {
+            let names: Vec<String> = meta
+                .entries
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect();
+            if ooxml::is_ooxml(&names) {
+                let start = Instant::now();
+                let result = match open_zip(path, &buffer, truncated) {
+                    Ok(reader) => ooxml::analyze_ooxml(
+                        reader,
+                        &ctx.config.archive,
+                        ctx.config.limits.max_analysis_bytes,
+                        ctx.config.limits.max_evidence_bytes,
+                    ),
+                    Err(err) => DocumentAnalysis {
+                        findings: Vec::new(),
+                        limitations: vec![Limitation::new(
+                            "FORMAT_MALFORMED",
+                            format!("FORMAT_MALFORMED: OOXML package unreadable ({err})"),
+                        )],
+                        status: CheckStatus::Error,
+                        detail: Some("OOXML package unreadable".to_string()),
+                    },
+                };
+                push_document(
+                    "ooxml",
+                    result,
+                    elapsed_ms(start),
+                    &mut findings,
+                    &mut limitations,
+                    &mut checks,
+                );
+            }
+            let start = Instant::now();
+            let entry_scan = match open_zip(path, &buffer, truncated) {
+                Ok(reader) => scan_zip_entries(reader, meta, ctx),
+                Err(err) => EntryScan {
+                    findings: Vec::new(),
+                    limitations: vec![Limitation::new(
+                        "ARCHIVE_ENTRY_ERROR",
+                        format!("ARCHIVE_ENTRY_ERROR: archive could not be reopened ({err})"),
+                    )],
+                    scanned: 0,
+                },
+            };
+            let count = entry_scan.findings.len() as u32;
+            let status = if entry_scan
+                .limitations
+                .iter()
+                .any(|limitation| limitation.code == "ARCHIVE_ENTRY_ERROR")
+            {
+                CheckStatus::Error
+            } else {
+                CheckStatus::Ok
+            };
+            limitations.extend(entry_scan.limitations);
+            findings.extend(entry_scan.findings);
+            checks.push(CheckRun {
+                kind: CheckKind::Analyzer,
+                name: "zip-entries".to_string(),
+                status,
+                version: None,
+                detail: Some(format!(
+                    "{} entry(ies) scanned in memory",
+                    entry_scan.scanned
+                )),
+                duration_ms: elapsed_ms(start),
+                ruleset_digest: None,
+                rule_count: None,
+                findings_count: count,
+            });
+        }
+    } else if format.id == FORMAT_PDF {
+        let start = Instant::now();
+        let result = pdf::analyze_pdf(
+            &buffer,
+            ctx.config.limits.max_analysis_bytes as usize,
+            ctx.config.limits.max_evidence_bytes,
+        );
+        push_document(
+            "pdf",
+            result,
+            elapsed_ms(start),
+            &mut findings,
+            &mut limitations,
+            &mut checks,
+        );
+    } else if format.id == FORMAT_OLE {
+        let start = Instant::now();
+        let result = ole::analyze_ole(&buffer, truncated, ctx.config.limits.max_evidence_bytes);
+        push_document(
+            "ole",
+            result,
+            elapsed_ms(start),
+            &mut findings,
+            &mut limitations,
+            &mut checks,
+        );
     } else if identify::is_script(&format.id) {
         let start = Instant::now();
         let result =

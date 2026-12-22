@@ -1625,8 +1625,10 @@ name = "nethr"
 version = "0.1.0"
 dependencies = [
  "assert_cmd",
+ "cfb",
  "clap",
  "directories",
+ "flate2",
  "goblin",
  "hex",
  "infer",

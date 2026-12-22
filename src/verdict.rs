@@ -21,7 +21,7 @@ pub fn is_detection_check(check: &CheckRun) -> bool {
         },
         CheckKind::Analyzer => matches!(
             check.name.as_str(),
-            "pe" | "elf" | "zip" | "pdf" | "ole" | "script" | "document"
+            "pe" | "elf" | "zip" | "pdf" | "ole" | "ooxml" | "zip-entries" | "script" | "document"
         ),
     }
 }

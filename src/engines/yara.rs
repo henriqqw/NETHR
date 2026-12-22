@@ -329,11 +329,32 @@ pub fn scan_file(
     let mut scanner = Scanner::new(rules);
     scanner.set_timeout(timeout);
     scanner.max_matches_per_pattern(64);
-    let results = scanner.scan_file(path).map_err(|err| match err {
+    let results = scanner.scan_file(path).map_err(map_scan_error)?;
+    Ok(map_results(&results, max_evidence_bytes))
+}
+
+/// Scans in-memory bytes (a decompressed ZIP entry, spec 002 §5.10).
+pub fn scan_bytes(
+    rules: &Rules,
+    data: &[u8],
+    timeout: Duration,
+    max_evidence_bytes: usize,
+) -> Result<Vec<Finding>, YaraScanError> {
+    let mut scanner = Scanner::new(rules);
+    scanner.set_timeout(timeout);
+    scanner.max_matches_per_pattern(64);
+    let results = scanner.scan(data).map_err(map_scan_error)?;
+    Ok(map_results(&results, max_evidence_bytes))
+}
+
+fn map_scan_error(err: yara_x::ScanError) -> YaraScanError {
+    match err {
         yara_x::ScanError::Timeout => YaraScanError::Timeout,
         other => YaraScanError::Error(sanitize_inline(&other.to_string())),
-    })?;
+    }
+}
 
+fn map_results(results: &yara_x::ScanResults<'_, '_>, max_evidence_bytes: usize) -> Vec<Finding> {
     let mut findings = Vec::new();
     for rule in results.matching_rules() {
         let identifier = rule.identifier().to_string();
@@ -416,5 +437,5 @@ pub fn scan_file(
             evidence,
         });
     }
-    Ok(findings)
+    findings
 }
