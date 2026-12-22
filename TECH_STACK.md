@@ -48,11 +48,11 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `uuid` | 1.29.3 (feature `v7`) | Apache-2.0/MIT | 1 | Time-sortable `analysis_id` |
 | `toml` | 1.2.3 | MIT/Apache-2.0 | 1 | TOML configuration (ADR-0011) |
 | `directories` | 6.0.0 | MIT/Apache-2.0 | 1 | Per-platform local data directory |
-| `schemars` | 1.2.3 | MIT | 3 | JSON Schema derived from types for MCP and exported in `schemas/` |
+| `schemars` | 1.2.3 | MIT | 3 (in use) | JSON Schema derived from the MCP tool input types; required by `rmcp`'s `server` feature anyway |
 | `zip` | 9.10.0, `default-features = false`, feature `deflate-flate2-zlib-rs` | MIT | 2 (in use) | ZIP listing and in-memory verification without extraction (ADR-0010); already a transitive dependency, so it added no package to `Cargo.lock` |
 | `ureq` | 3.6.0 | MIT/Apache-2.0 | 1 (VirusTotal) / 2 (`rules update`) | Blocking HTTPS for `rules update --from URL` and the VirusTotal SHA-256 lookup; no tokio in the core |
-| `rmcp` | 3.16.0 (features `server`, `transport-io`, macros/default) | Apache-2.0 | 3 | Official Rust MCP SDK (ADR-0009) |
-| `tokio` | 1.55.0 (features `rt-multi-thread`, `macros`, `io-std`, `signal`) | MIT | 3 | Runtime for the MCP server only |
+| `rmcp` | 3.16.0, `default-features = false`, features `server`, `macros`, `transport-io` | Apache-2.0 | 3 (in use) | Official Rust MCP SDK (ADR-0009); the default features would pull `chrono` back (ADR-0013); MSRV 1.88 |
+| `tokio` | 1.55.0, `default-features = false`, features `rt`, `macros`, `io-std`, `sync`, `time` | MIT | 3 (in use) | Current-thread runtime for the MCP server only; blocking work runs on its blocking pool; MSRV 1.85 |
 
 Notes:
 
@@ -67,7 +67,14 @@ Notes:
 - `time` replaces `chrono` for the single `created_at` format (ADR-0013):
   `chrono` 0.4.46 was flagged unmaintained (RUSTSEC-2026-0543), while `time`
   0.3.55 was already in the tree and supports the 1.95 MSRV.
-- `tokio` does not enter the pipeline; the core remains synchronous.
+- `tokio` does not enter the pipeline; the core remains synchronous. Only
+  `src/mcp.rs` uses it, and every core call goes through `spawn_blocking`.
+- Phase 3 added 24 packages to `Cargo.lock` (354 to 378): `rmcp`,
+  `rmcp-macros`, `tokio`, `tokio-macros`, `tokio-util`, `mio`, `socket2`,
+  `schemars`, `schemars_derive`, `serde_derive_internals`, `dyn-clone`,
+  `ref-cast`(+`-impl`), `jiff`(+`-core`, `-static`, required by `rmcp`),
+  `pastey`, `futures-executor`, `futures-macro`, `portable-atomic`(+`-util`),
+  `tinyvec`, `unicode-normalization`, and `unicode-general-category`.
 - `regex` is used with static patterns and bounded input; never with
   user-supplied regex in v0.1.
 - `clap_complete`, `comfy-table`, `indicatif`, `tera`/`minijinja`, and `reqwest`

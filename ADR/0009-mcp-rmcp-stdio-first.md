@@ -1,6 +1,6 @@
 # ADR-0009 — MCP via rmcp, stdio first, mandatory roots
 
-Status: proposed · Date: 2026-12-21
+Status: accepted · Date: 2026-12-21 · Implemented: 2026-12-22
 
 ## Context
 
@@ -30,6 +30,21 @@ server as a subprocess and communicate over stdio. An official Rust SDK exists
   limiting.
 - Concurrency with the CLI: MCP writes to the same SQLite database;
   `busy_timeout` and write serialization prevent corruption.
+
+## Implementation note (2026-12-22)
+
+- `rmcp` is used with `default-features = false` (`server`, `macros`,
+  `transport-io`) so `chrono` stays out of the graph (ADR-0013); `jiff` is a
+  mandatory `rmcp` dependency.
+- The server implements `ServerHandler` by hand (`list_tools`/`call_tool`)
+  instead of the tool-router macros, so `nethr_rules_update` is listed only
+  with `--allow-mutations` and every tool error carries the spec 003 error
+  envelope. Input schemas come from `schemars` derives on the input types.
+- Tokio runs a current-thread runtime; scans hold an async mutex (one at a
+  time) and run, like every core call, in `spawn_blocking`, so
+  `nethr_engines_status` and database queries answer during a scan.
+- Shutdown on EOF waits up to 5 s for the in-flight call; signals use the
+  platform default.
 
 ## Consequences
 

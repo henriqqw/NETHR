@@ -69,6 +69,27 @@ enum Command {
     Engines(EnginesArgs),
     /// Manage the installed YARA rule sets
     Rules(RulesArgs),
+    /// Model Context Protocol server
+    Mcp(McpArgs),
+}
+
+#[derive(Args)]
+struct McpArgs {
+    #[command(subcommand)]
+    command: McpCommand,
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Serve MCP over stdio (stdout is the protocol; logs go to stderr)
+    Serve {
+        /// Directory the tools may read; required, repeatable
+        #[arg(long = "allow-root", value_name = "DIR", action = ArgAction::Append)]
+        allow_root: Vec<PathBuf>,
+        /// Enable mutating tools (nethr_rules_update)
+        #[arg(long = "allow-mutations", action = ArgAction::SetTrue)]
+        allow_mutations: bool,
+    },
 }
 
 #[derive(Args)]
@@ -475,6 +496,30 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
                 Ok(0)
             }
         },
+        Command::Mcp(mcp) => match &mcp.command {
+            McpCommand::Serve {
+                allow_root,
+                allow_mutations,
+            } => {
+                if cli.format.is_some() {
+                    return Err(NethrError::usage(
+                        "--format is not accepted by mcp serve; stdout is the MCP protocol",
+                    ));
+                }
+                if allow_root.is_empty() {
+                    return Err(NethrError::usage(
+                        "at least one --allow-root is required for mcp serve",
+                    ));
+                }
+                let home = resolve_home(cli.home.as_deref())?;
+                crate::mcp::serve(crate::mcp::ServeOptions {
+                    roots: allow_root.clone(),
+                    allow_mutations: *allow_mutations,
+                    home,
+                    config_path: cli.config.clone(),
+                })
+            }
+        },
         Command::Rules(rules) => match &rules.command {
             RulesCommand::Update {
                 from,
@@ -540,7 +585,9 @@ pub fn run() -> i32 {
         let err = NethrError::usage("a subcommand is required");
         return emit_error(&err, json_requested);
     };
-    let json_requested = matches!(cli.format.as_deref(), Some("json"));
+    // mcp serve keeps stdout for the protocol: its errors always go to stderr.
+    let json_requested =
+        matches!(cli.format.as_deref(), Some("json")) && !matches!(command, Command::Mcp(_));
     match execute(&cli, command) {
         Ok(code) => code,
         Err(err) => emit_error(&err, json_requested),

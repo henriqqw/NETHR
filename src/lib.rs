@@ -13,6 +13,7 @@ pub mod config;
 pub mod domain;
 pub mod engines;
 pub mod error;
+pub mod mcp;
 pub mod pipeline;
 pub mod report;
 pub mod rules;

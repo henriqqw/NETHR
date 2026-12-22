@@ -17,7 +17,7 @@ Possible statuses: `proposed`, `accepted`, `superseded by ADR-xxxx`,
 | [0006](0006-sqlite-rusqlite.md) | SQLite via bundled rusqlite and report snapshot | proposed |
 | [0007](0007-json-first-cli-contract.md) | JSON-first contract, structured errors, and exit codes | proposed |
 | [0008](0008-verdict-model.md) | Deterministic verdict with coverage, no numeric score | proposed |
-| [0009](0009-mcp-rmcp-stdio-first.md) | MCP via rmcp, stdio first, mandatory roots | proposed |
+| [0009](0009-mcp-rmcp-stdio-first.md) | MCP via rmcp, stdio first, mandatory roots | accepted |
 | [0010](0010-archive-handling.md) | Archive files without extraction and with limits | accepted |
 | [0011](0011-config-and-paths.md) | Home, TOML configuration, and atomic writes | proposed |
 | [0012](0012-hashdb-and-virustotal.md) | Mandatory local HashDB and opt-in VirusTotal SHA-256 lookup | accepted |
