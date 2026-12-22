@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use serde_json::json;
 
 use crate::config::{Config, EngineId, EngineSelection};
-use crate::domain::{EngineState, EngineStatusEntry};
+use crate::domain::{EngineState, EngineStatusEntry, Limitation};
 use crate::engines::clamav::ClamavProbe;
 use crate::engines::hashdb::HashDbLoad;
 use crate::engines::virustotal::VirusTotalState;
@@ -66,15 +66,38 @@ impl EngineRuntime {
         clamav_check: bool,
     ) -> Self {
         let yara_enabled = config.engines.yara.enabled;
+        let mut pointer_error: Option<String> = None;
         let (dirs, lenient) = if !rules_override.is_empty() {
             (rules_override.to_vec(), false)
         } else if !config.engines.yara.rules_dirs.is_empty() {
             (config.engines.yara.rules_dirs.clone(), false)
         } else {
-            (vec![home.join("rules")], true)
+            // Spec 004 §3.2 step 3: the active set installed by `rules update`,
+            // or the files placed directly in <home>/rules.
+            let base = home.join("rules");
+            match crate::rules::active_set_dir(&base) {
+                Ok(Some(set)) => (vec![set], false),
+                Ok(None) => (vec![base], true),
+                Err(message) => {
+                    pointer_error = Some(crate::security::sanitize_inline(&message));
+                    (vec![base], true)
+                }
+            }
         };
 
-        let yara = if yara_enabled {
+        let yara = if let (true, Some(message)) = (yara_enabled, pointer_error) {
+            YaraLoad {
+                rules: None,
+                status: EngineState::Error,
+                detail: Some(format!("active rule set pointer is unusable: {message}")),
+                ruleset_digest: None,
+                rule_count: 0,
+                limitations: vec![Limitation::new(
+                    "RULES_COMPILE_ERROR",
+                    format!("RULES_COMPILE_ERROR: active rule set pointer is unusable: {message}"),
+                )],
+            }
+        } else if yara_enabled {
             yara::load_rules(&dirs, lenient, &config.rules)
         } else {
             YaraLoad {

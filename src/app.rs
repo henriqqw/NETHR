@@ -640,6 +640,17 @@ pub fn report(home: &Path, analysis_id: &str) -> Result<Analysis> {
     }
 }
 
+/// Executes `nethr rules update` (spec 003 §3.6). The only network access is
+/// the explicit `--from` URL.
+pub fn rules_update(
+    from: &str,
+    sha256: Option<&str>,
+    base: &Path,
+    config: &Config,
+) -> Result<crate::rules::RulesUpdateData> {
+    crate::rules::update(from, sha256, base, config)
+}
+
 /// Executes `nethr engines status`. Makes no network request.
 pub fn engines_status(
     config: &Config,

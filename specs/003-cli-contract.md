@@ -144,7 +144,7 @@ nethr engines status [--format text|json] [--check-clamav]
   `ruleset_digest`, `rule_count`, `configuration` (no secrets).
 - Exit code 0 even with unavailable engines (it is information).
 
-### 3.6 `nethr rules update` (Phase 2)
+### 3.6 `nethr rules update` (Phase 2; implemented)
 
 ```
 nethr rules update --from <DIR|URL> [--sha256 <HEX>] [--format json]
@@ -154,13 +154,32 @@ nethr rules update --from <DIR|URL> [--sha256 <HEX>] [--format json]
 - `DIR`: reads regular `*.yar`/`*.yara` directly from the directory (no
   subdirectories, no symlinks), validates all with YARA-X, computes digest,
   installs into a versioned set, and updates the active pointer.
-- `URL`: `https://` only; requires `--sha256`; download and extraction limits;
-  accepts a single `.yar`/`.yara` file or a `.zip` bundle with safe relative
-  paths. Without a valid checksum → `E_RULES_CHECKSUM`.
-- Any compilation error → `E_RULES_INVALID`, previous set intact.
-- `--rules-dir` installs into an alternate directory (used in tests).
-- JSON: `kind: "rules_update"` with `digest`, `rule_count`, `source`,
-  `installed_at`, `previous_digest`.
+- `URL`: `https://`, or `http://` only for a loopback host (`localhost`,
+  `127.0.0.1`, `::1`; local mirrors and tests). URLs with credentials
+  (`user@host`) are refused. `--sha256` (64 hex characters) is required for a
+  URL and checked against the downloaded bytes before anything is parsed;
+  missing or mismatched → `E_RULES_CHECKSUM`. The body is a ZIP bundle when
+  it starts with a ZIP signature, otherwise a single UTF-8 rule file named
+  after the last URL path segment when that is a safe `.yar`/`.yara` name, or
+  `rules.yar`. Download: at most `rules.max_total_bytes` (LIM-010), the
+  engine timeout, no redirects, User-Agent `nethr/<version>`. A network
+  failure is `E_IO` with `details.reason`.
+- ZIP bundle: read in memory; entries must be flat file names matching
+  `[A-Za-z0-9._-]+` (no directory part, no `..`, no absolute path, no
+  symlink, not encrypted). Rule files (`.yar`/`.yara`) are installed; other
+  regular entries are ignored and counted in `ignored_files`. At most
+  `rules.max_files` entries and `rules.max_total_bytes` uncompressed bytes.
+  Any violation → `E_RULES_INVALID` and nothing is installed.
+- `--sha256` with a `DIR` source is `E_USAGE`.
+- Any compilation error, or a candidate set beyond LIM-010 → `E_RULES_INVALID`,
+  previous set intact (`details.errors` lists up to 10 sanitized messages).
+- `--rules-dir` installs into an alternate base directory instead of
+  `<home>/rules` (used in tests).
+- JSON: `kind: "rules_update"` with `digest`, `rule_count`, `files`,
+  `ignored_files`, `source` (`dir:<path>` or `url:<url>`), `installed_at`,
+  `previous_digest` (`null` when there was no active set), and
+  `already_installed` (`true` when the set existed and only the pointer
+  changed). Text: one line per field. Exit 0 on success.
 
 ### 3.7 `nethr mcp` (Phase 3)
 

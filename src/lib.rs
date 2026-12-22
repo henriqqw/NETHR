@@ -15,6 +15,7 @@ pub mod engines;
 pub mod error;
 pub mod pipeline;
 pub mod report;
+pub mod rules;
 pub mod security;
 pub mod storage;
 pub mod verdict;

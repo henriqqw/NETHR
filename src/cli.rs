@@ -67,6 +67,30 @@ enum Command {
     Report(ReportArgs),
     /// Engine status and configuration
     Engines(EnginesArgs),
+    /// Manage the installed YARA rule sets
+    Rules(RulesArgs),
+}
+
+#[derive(Args)]
+struct RulesArgs {
+    #[command(subcommand)]
+    command: RulesCommand,
+}
+
+#[derive(Subcommand)]
+enum RulesCommand {
+    /// Validate and atomically install a YARA rule set from a directory or URL
+    Update {
+        /// Source: a local directory, or an https:// URL (requires --sha256)
+        #[arg(long, value_name = "DIR|URL")]
+        from: String,
+        /// Expected SHA-256 of the downloaded file (URL sources only)
+        #[arg(long, value_name = "HEX")]
+        sha256: Option<String>,
+        /// Install into this base directory instead of <home>/rules
+        #[arg(long = "rules-dir", value_name = "DIR")]
+        rules_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Args)]
@@ -445,6 +469,25 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
                 let content = match format {
                     Format::Json => report::render_engines_json(&entries)?,
                     Format::Text => report::render_engines_text(&entries),
+                    _ => return Err(NethrError::usage("unsupported output format")),
+                };
+                emit_output(&content, None, false, cli.quiet)?;
+                Ok(0)
+            }
+        },
+        Command::Rules(rules) => match &rules.command {
+            RulesCommand::Update {
+                from,
+                sha256,
+                rules_dir,
+            } => {
+                let format = parse_format(cli.format.as_deref(), true, false, false, Format::Text)?;
+                let (config, home) = prepare(cli)?;
+                let base = rules_dir.clone().unwrap_or_else(|| home.join("rules"));
+                let data = app::rules_update(from, sha256.as_deref(), &base, &config)?;
+                let content = match format {
+                    Format::Json => report::render_rules_update_json(&data)?,
+                    Format::Text => report::render_rules_update_text(&data),
                     _ => return Err(NethrError::usage("unsupported output format")),
                 };
                 emit_output(&content, None, false, cli.quiet)?;

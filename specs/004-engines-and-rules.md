@@ -72,7 +72,12 @@ Resolution order for the effective set:
 
 1. `--rules-dir` (may repeat) → uses exactly those directories.
 2. otherwise, non-empty `engines.yara.rules_dirs` → uses those directories.
-3. otherwise, active set installed by `rules update` in `<home>/rules`.
+3. otherwise, the active set installed by `rules update`: when
+   `<home>/rules/active.json` exists, the directory
+   `<home>/rules/sets/<digest-hex>/` it points to; without `active.json`, the
+   `*.yar`/`*.yara` files directly in `<home>/rules` (manual installation).
+   An `active.json` that is unreadable, malformed, or points to a missing set
+   is a YARA-X engine `error` with `RULES_COMPILE_ERROR`.
 4. otherwise, no directory: engine becomes `degraded` with `RULES_EMPTY`.
 
 Within each directory, only regular `*.yar` and `*.yara` files, without
@@ -276,12 +281,16 @@ detection dominates the verdict (`malicious`).
 3. **Compilation.** All files are compiled by YARA-X in the candidate set.
    Any error → `E_RULES_INVALID`; active set untouched.
 4. **Digest.** Calculated as per §3.4 before installation.
-5. **Atomic installation.** Creates `<home>/rules/sets/<digest>/` with the
-   files, writes `manifest.json` (digest, count, source, UTC date, NETHR
+5. **Atomic installation.** Creates `<home>/rules/sets/<digest-hex>/` (the
+   64 hex characters, without the `sha256:` prefix) with the files, first in
+   a staging directory in `<home>/rules/sets/` that is renamed into place, writes `manifest.json` (digest, count, source, UTC date, NETHR
    version), and finally writes `active.json` atomically (temporary file in
    the same directory + rename). A crash before the rename leaves the old
-   pointer. Old sets: keeps the 3 most recent; the rest may be removed in
-   future update runs (never during a scan).
+   pointer. Old sets: after a successful update, the active set and the 2
+   most recently installed others are kept (3 in total); older sets are
+   removed. A set whose digest already exists is not rewritten; only the
+   pointer changes. `active.json` is `{ "digest": "sha256:<hex>",
+   "activated_at": "<UTC>" }`.
 6. **Verification.** After writing, NETHR reloads the set from disk and
    compares digest/count; divergence → `E_STORAGE`/`E_INTERNAL`, old pointer
    restored if it still exists.

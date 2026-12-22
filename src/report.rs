@@ -541,6 +541,24 @@ pub fn render_analysis_markdown(analysis: &Analysis) -> String {
     out
 }
 
+pub fn render_rules_update_json(data: &crate::rules::RulesUpdateData) -> Result<String> {
+    envelope_json("rules_update", data)
+}
+
+pub fn render_rules_update_text(data: &crate::rules::RulesUpdateData) -> String {
+    format!(
+        "digest: {}\nrule_count: {}\nfiles: {}\nignored_files: {}\nsource: {}\ninstalled_at: {}\nprevious_digest: {}\nalready_installed: {}\n",
+        data.digest,
+        data.rule_count,
+        data.files,
+        data.ignored_files,
+        clean(&data.source),
+        data.installed_at,
+        data.previous_digest.as_deref().unwrap_or("none"),
+        data.already_installed
+    )
+}
+
 /// `--version` document data.
 pub fn version_data(commit: Option<&str>) -> Value {
     json!({
