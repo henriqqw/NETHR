@@ -51,7 +51,7 @@ Alias: `nethr analyze` (same behavior, no second code path).
 | Option | Default | Description |
 |---|---|---|
 | `-r, --recursive` | false | descends into directories; without the flag, a directory is an `E_NOT_A_FILE` error |
-| `--format <text\|json\|markdown\|html>` | `text` | output format (`html` available from Phase 2; in Phase 1 it is `E_USAGE`) |
+| `--format <text\|json\|html>` | `text` | output format; `html` renders every analysis and error of the scan in one self-contained document (spec 005 §4.3). `markdown` is available only in `report` |
 | `-o, --output <FILE>` | stdout | writes output to a file (refuses to overwrite without `--force`: `E_USAGE`, exit 2) |
 | `--force` | false | allows overwriting `--output` |
 | `--engines <auto\|none\|LIST>` | `auto` | `auto`, `none`, or a comma-separated list (`yara,clamav,hashdb,virustotal`; `yara-x` may be accepted as an alias for `yara`, spec 004 §2) |
@@ -120,8 +120,9 @@ nethr history [--limit N] [--offset N] [--verdict V] [--format text|json]
 nethr report <ANALYSIS_ID> [--format markdown|html|json] [-o FILE] [--force]
 ```
 
-- Re-renders a persisted analysis without reanalyzing. Default `markdown`.
-  `html` from Phase 2 (in Phase 1 it is `E_USAGE`).
+- Re-renders a persisted analysis without reanalyzing. Default `markdown`;
+  `html` renders the same model as a self-contained document (spec 005 §4.3).
+  Commands other than `scan` and `report` reject `html` with `E_USAGE`.
 - Nonexistent ID → `E_NOT_FOUND` (code 1).
 - `--format json` returns the `kind: "analysis"` document identical to the saved
   report (same findings and verdict), with the original `analysis_id`.

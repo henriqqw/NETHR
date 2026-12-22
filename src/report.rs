@@ -1,4 +1,6 @@
-//! JSON envelopes and human/Markdown renderers.
+//! JSON envelopes and human/Markdown/HTML renderers.
+
+pub mod html;
 
 use serde::Serialize;
 use serde_json::{Value, json};

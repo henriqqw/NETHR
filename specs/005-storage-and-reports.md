@@ -126,7 +126,7 @@ Every sample-derived value is escaped: `|` in tables, code fences (dynamic and
 longer than any backtick sequence in the content), control characters
 removed/escaped, no sample HTML is interpreted as HTML.
 
-### 4.3 HTML (Phase 2)
+### 4.3 HTML (Phase 2; implemented)
 
 - Self-contained document: inline CSS in `<style>`, no script, no font, image,
   or external resource.
@@ -139,6 +139,10 @@ removed/escaped, no sample HTML is interpreted as HTML.
 - Security test with payloads in name, strings, rule description, and
   metadata.
 - Do not open automatically in the browser.
+- Same sections as Markdown (§4.2); evidence in `<pre>`; a scan document holds
+  one section per analysis plus the per-file errors and the scan summary.
+- Escaping also replaces control characters other than newline and tab with a
+  space, and `<meta name="referrer" content="no-referrer">` is emitted.
 
 ### 4.4 Text (CLI)
 

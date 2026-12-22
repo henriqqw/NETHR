@@ -172,14 +172,20 @@ fn unknown_engine_and_invalid_format_are_usage_errors() {
         temp.path(),
         &["scan", "--no-store", "--format", "html", &path_str(&sample)],
     );
-    assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("E_USAGE"));
-    assert!(stderr(&out).contains("HTML report format"));
+    assert_eq!(out.status.code(), Some(0));
+    assert!(stdout(&out).starts_with("<!DOCTYPE html>"));
 
     let out = nethr(temp.path(), &["report", "--format", "html", "some-id"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("E_NOT_FOUND"));
+
+    let out = nethr(
+        temp.path(),
+        &["--format", "html", "hash", &path_str(&sample)],
+    );
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).contains("E_USAGE"));
-    assert!(stderr(&out).contains("HTML report format"));
+    assert!(stderr(&out).contains("HTML output is available only for scan and report"));
 }
 
 #[test]

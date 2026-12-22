@@ -18,6 +18,7 @@ enum Format {
     Text,
     Json,
     Markdown,
+    Html,
 }
 
 #[derive(Parser)]
@@ -72,7 +73,7 @@ enum Command {
 struct ScanArgs {
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<PathBuf>,
-    #[arg(long, action = ArgAction::SetTrue)]
+    #[arg(short = 'r', long, action = ArgAction::SetTrue)]
     recursive: bool,
     #[arg(long = "ignore-glob", value_name = "PATTERN", action = ArgAction::Append)]
     ignore_glob: Vec<String>,
@@ -200,6 +201,7 @@ fn parse_format(
     value: Option<&str>,
     allow_json: bool,
     allow_markdown: bool,
+    allow_html: bool,
     default: Format,
 ) -> Result<Format> {
     let Some(raw) = value else {
@@ -209,8 +211,9 @@ fn parse_format(
         "text" => Ok(Format::Text),
         "json" if allow_json => Ok(Format::Json),
         "markdown" if allow_markdown => Ok(Format::Markdown),
+        "html" if allow_html => Ok(Format::Html),
         "html" => Err(NethrError::usage(
-            "HTML report format is not available in this build (Phase 2)",
+            "HTML output is available only for scan and report",
         )),
         other => Err(NethrError::usage_with(
             "invalid value for --format",
@@ -322,7 +325,7 @@ fn emit_output(content: &str, output: Option<&Path>, force: bool, _quiet: bool) 
 
 fn run_version(cli: &Cli) -> i32 {
     let json_requested = matches!(cli.format.as_deref(), Some("json"));
-    let format = match parse_format(cli.format.as_deref(), true, false, Format::Text) {
+    let format = match parse_format(cli.format.as_deref(), true, false, false, Format::Text) {
         Ok(format) => format,
         Err(err) => return emit_error(&err, json_requested),
     };
@@ -346,7 +349,7 @@ fn run_version(cli: &Cli) -> i32 {
 fn execute(cli: &Cli, command: &Command) -> Result<i32> {
     match command {
         Command::Scan(args) => {
-            let format = parse_format(cli.format.as_deref(), true, false, Format::Text)?;
+            let format = parse_format(cli.format.as_deref(), true, false, true, Format::Text)?;
             let (config, home) = prepare(cli)?;
             let engine_selection = parse_engine_selection(&args.engines)?;
             let fail_on = FailOn::parse(&args.fail_on).ok_or_else(|| {
@@ -370,13 +373,14 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
             let content = match format {
                 Format::Json => report::render_scan_json(&outcome.data)?,
                 Format::Text => report::render_scan_text(&outcome.data),
+                Format::Html => report::html::render_scan_html(&outcome.data),
                 _ => return Err(NethrError::usage("unsupported output format")),
             };
             emit_output(&content, args.output.as_deref(), args.force, cli.quiet)?;
             Ok(outcome.exit_code)
         }
         Command::Hash(args) => {
-            let format = parse_format(cli.format.as_deref(), true, false, Format::Text)?;
+            let format = parse_format(cli.format.as_deref(), true, false, false, Format::Text)?;
             let (config, _home) = prepare(cli)?;
             let algorithms = app::parse_algorithms(&args.algorithms)?;
             let params = HashParams {
@@ -397,7 +401,7 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
             Ok(outcome.exit_code)
         }
         Command::History(args) => {
-            let format = parse_format(cli.format.as_deref(), true, false, Format::Text)?;
+            let format = parse_format(cli.format.as_deref(), true, false, false, Format::Text)?;
             if args.limit == 0 || args.limit > 200 {
                 return Err(NethrError::usage_with(
                     "--limit must be between 1 and 200",
@@ -421,12 +425,13 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
             Ok(0)
         }
         Command::Report(args) => {
-            let format = parse_format(cli.format.as_deref(), true, true, Format::Markdown)?;
+            let format = parse_format(cli.format.as_deref(), true, true, true, Format::Markdown)?;
             let (_config, home) = prepare(cli)?;
             let analysis = app::report(&home, &args.analysis_id)?;
             let content = match format {
                 Format::Json => report::render_analysis_json(&analysis)?,
                 Format::Markdown => report::render_analysis_markdown(&analysis),
+                Format::Html => report::html::render_analysis_html(&analysis),
                 _ => return Err(NethrError::usage("unsupported output format")),
             };
             emit_output(&content, args.output.as_deref(), args.force, cli.quiet)?;
@@ -434,7 +439,7 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
         }
         Command::Engines(engines) => match &engines.command {
             EnginesCommand::Status { check_clamav } => {
-                let format = parse_format(cli.format.as_deref(), true, false, Format::Text)?;
+                let format = parse_format(cli.format.as_deref(), true, false, false, Format::Text)?;
                 let (config, home) = prepare(cli)?;
                 let entries = app::engines_status(&config, &home, *check_clamav)?;
                 let content = match format {
