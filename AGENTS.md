@@ -12,13 +12,15 @@ heuristics, HTML report, `rules update`, and the MCP stdio server; Phase 4
 document analyzers (PDF, OLE/VBA, OOXML) and in-memory ZIP entry scanning;
 Phase 5 quarantine**
 (see `ROADMAP.md`). The CLI commands `scan`/`analyze`, `hash`, `history`,
-`report`, `engines status`, `rules update`, `quarantine`, and `mcp serve`
-exist; tests pass
+`report`, `engines status`, `rules update`, `quarantine`, `sandbox submit`,
+and `mcp serve` exist; tests pass
 on Windows and Linux, and CI runs both (`TESTING.md` §9). LIEF is not
-adopted (ADR-0014). Phase 5: spec 008 and ADR-0015 are accepted and
-`nethr quarantine` is implemented. The sandbox client does **not** exist: it
-needs the concrete self-hosted backend (product/API version) and a real run
-before it can be claimed; do not add stubs.
+adopted (ADR-0014). Phase 5: spec 008 and ADR-0015 are accepted;
+`nethr quarantine` and `nethr sandbox submit` (CAPEv2 client) are
+implemented. The CAPE client is tested only against a loopback fake server:
+do not claim it works with a real CAPE instance until a real run is
+recorded in `TESTING.md`. Network contacts and dropped files from CAPE
+reports are not imported.
 
 ## 2. Mandatory workflow
 
@@ -80,9 +82,10 @@ cargo build --release --locked
 - **MCP:** stdout is protocol (no logs); `--allow-root` required; mutations off
   by default; structured results; `_meta` `untrusted_content`.
 - **No external network in unit tests;** protocol tests use local loopback fake
-  servers (ClamAV, VirusTotal) with no real API key. Production network is only
-  explicit `rules update --from https://...`, the opt-in VirusTotal SHA-256
-  lookup, and an operator-configured remote ClamAV endpoint.
+  servers (ClamAV, VirusTotal, CAPE) with no real API key. Production network
+  is only explicit `rules update --from https://...`, the opt-in VirusTotal
+  SHA-256 lookup, an operator-configured remote ClamAV endpoint, and the
+  operator-configured CAPE endpoint during `sandbox submit --confirm`.
 - **Docs synchronized:** if behavior changes, update docs in the same delivery.
   Plans are marked as a future phase.
 - **No fictitious validation:** only claim what you ran; state limitations and

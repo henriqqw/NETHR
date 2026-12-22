@@ -52,7 +52,7 @@ Phase legend: `1` = Phase 1 (v0.1), `2` = Phase 2, `3` = Phase 3 (MCP),
 | `zip` | 9.10.0, `default-features = false`, feature `deflate-flate2-zlib-rs` | MIT | 2 (in use) | ZIP listing and in-memory verification without extraction (ADR-0010); already a transitive dependency, so it added no package to `Cargo.lock` |
 | `cfb` | 0.14.0 | MIT | 4 (in use) | OLE compound file reader for VBA projects and streams (spec 002 §5.8); pure Rust, no `unsafe` needed by NETHR; already a transitive dependency of `infer`, so no new package in `Cargo.lock` |
 | `flate2` | 1.1.11, `default-features = false`, feature `zlib-rs` | MIT OR Apache-2.0 | 4 (in use) | FlateDecode of PDF object streams in memory with a byte budget (spec 002 §5.7); same backend `zip` already uses; already transitive, so no new package in `Cargo.lock` |
-| `ureq` | 3.6.0 | MIT/Apache-2.0 | 1 (VirusTotal) / 2 (`rules update`) | Blocking HTTPS for `rules update --from URL` and the VirusTotal SHA-256 lookup; no tokio in the core |
+| `ureq` | 3.6.0 | MIT/Apache-2.0 | 1 (VirusTotal) / 2 (`rules update`) / 5 (CAPE) | Blocking HTTPS for `rules update --from URL`, the VirusTotal SHA-256 lookup, and the CAPEv2 client (multipart body built in-house, no extra feature); no tokio in the core |
 | `rmcp` | 3.16.0, `default-features = false`, features `server`, `macros`, `transport-io` | Apache-2.0 | 3 (in use) | Official Rust MCP SDK (ADR-0009); the default features would pull `chrono` back (ADR-0013); MSRV 1.88 |
 | `tokio` | 1.55.0, `default-features = false`, features `rt`, `macros`, `io-std`, `sync`, `time` | MIT | 3 (in use) | Current-thread runtime for the MCP server only; blocking work runs on its blocking pool; MSRV 1.85 |
 

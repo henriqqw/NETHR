@@ -309,8 +309,9 @@ Minimum `manifest.json`:
 ```
 
 No automatic background updates. The only network operations are `rules update`
-(explicit), the opt-in VirusTotal SHA-256 lookup, and an operator-configured
-remote ClamAV endpoint (spec 007 §5). `rules update` only accesses the
+(explicit), the opt-in VirusTotal SHA-256 lookup, an operator-configured
+remote ClamAV endpoint (spec 007 §5), and the confirmed CAPE submission of
+`sandbox submit` (spec 008 §3). `rules update` only accesses the
 explicitly provided source.
 
 ## 8. Status (`engines status`)

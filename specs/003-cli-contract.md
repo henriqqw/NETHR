@@ -215,10 +215,21 @@ Normative contract (store layout, permissions, errors, JSON kinds
 `text` (default) and `json`. `--quarantined` conflicts with `PATH`
 arguments.
 
-### 3.9 Future commands
+### 3.9 `nethr sandbox submit` (Phase 5; implemented)
 
-`nethr rules status`, `nethr sandbox ...` (spec 008 §3, accepted; not
-implemented), `nethr config show`. They enter only when there is a spec/ADR
+```
+nethr sandbox submit <PATH | --quarantined SHA256> --confirm
+    [--network none|simulated|internet] [--allow-network] [--timeout N]
+    [--engines LIST] [--rules-dir DIR]... [--no-store] [--fail-on VERDICT]
+```
+
+Formats `text`, `json`, and `html`; the output is the `scan_result` document
+with one analysis carrying `dynamic`. Normative contract in
+[008](008-sandbox-and-quarantine.md) §3. Not exposed through MCP.
+
+### 3.10 Future commands
+
+`nethr rules status`, `nethr config show`. They enter only when there is a spec/ADR
 and a real case.
 
 ## 4. JSON models

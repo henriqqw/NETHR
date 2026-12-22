@@ -267,7 +267,7 @@ a new ADR.
   `--confirm` (no request reaches the server).
 - At least one real run against the chosen backend, recorded in TESTING.md
   with the backend version. Until that run happens, the feature is documented
-  as unvalidated (no fictitious validation).
+  as unvalidated (no fictitious validation). Status 2026-12-22: not run.
 
 ## 6. Decisions and open questions
 

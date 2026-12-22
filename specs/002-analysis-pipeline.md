@@ -111,7 +111,7 @@ Fields:
 | `confidence` | enum | `low`, `medium`, `high` |
 | `title` | string | short, deterministic, without unsanitized sample content |
 | `description` | string | explains the finding; never instructs the reader to execute something |
-| `source.type` | enum | `yara`, `clamav`, `hashdb`, `virustotal`, `pe`, `elf`, `zip`, `script`, `strings`, `document` |
+| `source.type` | enum | `yara`, `clamav`, `hashdb`, `virustotal`, `pe`, `elf`, `zip`, `script`, `strings`, `document`, `sandbox` (only inside `analysis.dynamic`, spec 008) |
 | `source.name` | string | analyzer/engine name (`yara-x`, `clamav`, `hashdb`, `virustotal`, `pe`, `elf`…) |
 | `source.version` | string or null | engine version when applicable |
 | `source.rule` | string or null | rule/signature name when applicable |

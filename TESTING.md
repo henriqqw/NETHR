@@ -49,6 +49,8 @@
 | Document analyzers | PDF names raw, `#xx`-escaped, and inside FlateDecode object streams; unsupported/corrupt stream filter → `PDF_STREAM_LIMIT`; OLE VBA macros/auto-exec/suspicious calls (comment lines skipped), embedded and encrypted packages, malformed compound file, unreadable module source → `VBA_SOURCE_UNREADABLE`; OOXML `vbaProject.bin`, remote template vs ordinary hyperlink, DDE field, ActiveX, OLE embeddings; MS-OVBA decompression example and bad containers | `src/analyze/{pdf,ole,ooxml}.rs` unit tests + `tests/analyzer_documents.rs` (implemented) |
 | ZIP entry scanning | YARA-X, HashDB, and script findings per entry with `#entry:<index>` keys and entry-relative offsets; `--engines none` disables engines per entry; nothing written to disk; LIM-002 budget → `ARCHIVE_ENTRIES_NOT_SCANNED`; a LIM-009 guard trip disables entry scanning | `tests/analyzer_documents.rs` (implemented) |
 | Quarantine | round trip add → list → `scan --quarantined` → show → restore → delete; dedup appends origins; Unix modes / Windows read-only; restore refuses existing targets and tampered objects; `--move`; invalid digests, missing file, directory, symlink, LIM-001, oversized note, `--quarantined` with paths; hostile note sanitized; event log | `src/quarantine.rs` unit tests + `tests/quarantine.rs` (implemented) |
+| CAPE sandbox client | loopback fake CAPE: completed run (signature import, malscore, auth header, multipart fields, sanitized upload name, stored `dynamic`, text/Markdown/HTML rendering), no request without `--confirm`, invalid network/timeout, sample over LIM-023, disabled/invalid config, internet gate and route mapping, no header without key, timeout → stop request, backend down, failed task, oversized/malformed report, refused submission, HTTP 500, quarantined submission | `src/sandbox.rs` unit tests + `tests/sandbox_cape.rs` (implemented; no real CAPE run) |
+| No sample execution | only `clamscan` spawns a process in `src/` | `tests/no_execution.rs` |
 | Contract regression | accidental changes to JSON, exit codes, tool names | CI |
 
 ## 3. Fixtures
@@ -209,6 +211,34 @@ are in §9 below.
 6. Limitations and what was not verified stated plainly.
 
 ## 9. Recorded results
+
+### 2026-12-22 — CAPEv2 sandbox client (spec 008 §3)
+
+Code: commit `9cb97e1` (`src/sandbox.rs`, `tests/sandbox_cape.rs`,
+`tests/no_execution.rs`).
+
+| Check | Windows 10 x86_64 | Linux: WSL2 Ubuntu 26.04 |
+|---|---|---|
+| `cargo fmt --all -- --check` | exit 0 | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 | exit 0 |
+| `cargo test --workspace --locked` | **217 passed**, 0 failed (84 unit + 133 integration) | **220 passed**, 0 failed (83 unit + 137 integration), with `NETHR_REQUIRE_EICAR=1` |
+| `tests/sandbox_cape.rs` | 6 passed | 6 passed |
+| `cargo build --release --locked` | exit 0; `nethr.exe` 37,195,776 bytes | — |
+| `cargo +1.95.0 check --workspace --all-targets --locked` (MSRV) | — | exit 0 |
+| `cargo deny check` | exit 0 (378 packages, unchanged) | — |
+
+The CAPE API paths, the `error`/`data` envelope, the status values, and the
+`signatures`/`malscore` report keys were taken from the CAPEv2 source
+(`web/apiv2/urls.py`, `web/apiv2/views.py`, `lib/cuckoo/core/data/task.py`,
+`lib/cuckoo/core/plugins.py`) on 2026-12-22. Parts of `views.py` were read
+only through a summary, including the `tasks_status` body.
+
+**Not verified:** no real CAPE instance was contacted. The tests use a
+loopback fake that returns the documented shapes. The stop request
+(`POST tasks/status/<id>/` with `status=stop`) and the report endpoint's
+exact response for the `json` format need a real run. Network contacts and
+dropped files are not imported, because their report key names are not
+confirmed.
 
 ### 2026-12-22 — Quarantine (spec 008 §2, ADR-0015)
 

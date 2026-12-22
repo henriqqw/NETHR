@@ -153,7 +153,26 @@ The project has no release yet; the version follows SemVer when published.
   - New JSON kinds `quarantine_add`, `quarantine_list`, `quarantine_entry`,
     `quarantine_restore`, `quarantine_delete`; `schema_version` stays 1; no
     new error codes.
-  - The sandbox client is not implemented.
+- CAPEv2 sandbox client (spec 008 §3): `nethr sandbox submit <PATH |
+  --quarantined SHA256> --confirm`, with `[sandbox]` configuration (disabled
+  by default).
+  - Uses apiv2: `tasks/create/file/`, status polling, the JSON report, and
+    `status=stop` on timeout.
+  - NETHR network `none` is sent as CAPE route `drop`, `simulated` as
+    `inetsim`, and `internet` as `internet`, which needs `--allow-network`.
+  - Imports `signatures` (key `sandbox:<name>`, severity/confidence mapped,
+    sanitized, at most 200) and `malscore` into a new optional
+    `analysis.dynamic` block, with its own `suspicious`/`unknown` verdict.
+    The static verdict and coverage are unchanged.
+  - Backend failures become `SANDBOX_ERROR`/`SANDBOX_TIMEOUT`/
+    `SANDBOX_REPORT_LIMIT` limitations inside `dynamic`.
+  - Text, Markdown, and HTML reports show a separate "Dynamic analysis"
+    section.
+  - New `source.type` value `sandbox`; `schema_version` stays 1; not
+    exposed through MCP.
+  - Tested against a loopback fake CAPE only; no real CAPE run yet.
+- Regression test `tests/no_execution.rs`: `clamscan` is the only process
+  NETHR spawns.
 - Phase 1 closure: CI workflow (`.github/workflows/ci.yml`) for Windows and
   Linux fmt/clippy/test/release build, MSRV 1.95 check, and `cargo-deny`;
   `deny.toml` license/advisory/source policy; `NETHR_REQUIRE_EICAR` test switch.

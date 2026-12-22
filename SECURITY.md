@@ -23,6 +23,11 @@ of divergence, the spec prevails and this file is updated.
   3. An operator-configured remote `clamd` endpoint: `engines status` only
      probes `PING`/`VERSION`; a scan streams the sample to the chosen endpoint
      (documented in `engines status`/README).
+  4. `sandbox submit --confirm` (implemented, spec 008 §3): uploads the one
+     named file to the operator-configured CAPEv2 endpoint (HTTPS, or HTTP
+     only to loopback), with an optional token from the environment. It never
+     runs without `sandbox.enabled = true` and `--confirm`, and is never
+     reachable through MCP. Guest internet access needs `--allow-network`.
   HashDB is local and offline and never opens the network.
 - **No sample upload.** No sample, hash, or report leaves the machine by
   default. A remote `clamd` endpoint sends the sample to the configured host;
@@ -67,7 +72,7 @@ of divergence, the spec prevails and this file is updated.
 | Data and terminal | terminal/HTML/Markdown/SQL injection | sanitization, escaping, CSP, parameterized queries |
 | AI agent | prompt injection via sample | content as data, tools without execution, untrusted `_meta`, `AGENTS.md` |
 | Supply chain | vulnerable/malicious dependency | lockfile, audit, minimum dependencies, review of build scripts |
-| Privacy | implicit data transmission | zero network by default; no telemetry; only the explicit exceptions in §1 (rules update, opt-in VirusTotal SHA-256 lookup, remote ClamAV) |
+| Privacy | implicit data transmission | zero network by default; no telemetry; only the explicit exceptions in §1 (rules update, opt-in VirusTotal SHA-256 lookup, remote ClamAV, confirmed CAPE submission) |
 | Secrets | API key leakage | VirusTotal key read only from the configured environment variable; never stored in config or printed in status/logs/errors; 401/403 details exclude the key |
 | Analyst host | HashDB resource exhaustion | `LIM-013` fixed limits; local files only; no network |
 

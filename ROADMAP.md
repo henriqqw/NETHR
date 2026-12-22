@@ -6,8 +6,8 @@ HashDB, and VirusTotal engines, the ZIP analyzer, and the script heuristics
 from Phase 2 are implemented early. The HTML report and `rules update` are
 done, completing the Phase 2 items. Phase 3 (MCP stdio server) is implemented.
 Phase 4 items 1–3 are done (documents, ZIP entry scanning, LIEF decision);
-items 4–5 wait for a real case or corpus. Phase 5: quarantine is
-implemented; the sandbox client is not.** Phase 0 (specification) is complete as a draft. No dates; each
+items 4–5 wait for a real case or corpus. Phase 5: quarantine and the
+CAPEv2 client are implemented; a real CAPE run is pending.** Phase 0 (specification) is complete as a draft. No dates; each
 phase ends with verifiable criteria and starts only after the previous one is
 accepted.
 
@@ -237,11 +237,13 @@ phase.
 
 Status (2026-12-22): `specs/008-sandbox-and-quarantine.md` and ADR-0015
 (threat model) are **accepted**. Item 2 (quarantine) is **implemented**
-(`src/quarantine.rs`, `tests/quarantine.rs`). Item 1 has its backend chosen
-(a self-hosted sandbox with a REST API); the client is **not implemented**:
-it needs the concrete product/API version and a reachable isolated instance
-for the real-run acceptance criterion. Spec 008 Q3 (guest internet access) is
-open.
+(`src/quarantine.rs`, `tests/quarantine.rs`). Item 1 is **implemented** for
+CAPEv2 (`src/sandbox.rs`, `tests/sandbox_cape.rs`). Item 3's failure tests
+(backend down, timeout with stop, failed task, oversized/malformed report,
+refused submission, missing confirmation) run against a loopback fake CAPE.
+**Pending:** one real run against an isolated CAPE instance (spec 008 §5),
+and importing network contacts and dropped files once a real report confirms
+their key names.
 
 ## Sequencing risks
 

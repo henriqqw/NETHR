@@ -10,7 +10,7 @@ JSON and an MCP (stdio) server for agents.
 > read-only ZIP analyzer (ADR-0010), the script heuristics, the HTML report,
 > and controlled `rules update` complete Phase 2; the MCP stdio server
 > completes Phase 3; Phase 4 adds document analyzers and ZIP entry scanning;
-> Phase 5 adds quarantine (the sandbox client is not implemented).** No
+> Phase 5 adds quarantine and an opt-in CAPEv2 sandbox client.** No
 > release has been published. Validated with Rust
 > 1.98.0 on Windows 10 x86_64 (206 tests) and Linux x86_64 (209 tests,
 > including the real EICAR match): fmt and clippy `-D warnings`
@@ -46,6 +46,12 @@ JSON and an MCP (stdio) server for agents.
 - **Quarantine:** `nethr quarantine` keeps verified, read-only,
   content-addressed copies with origin metadata and an event log; restore
   only to a new path; `scan --quarantined` re-analyzes a stored object.
+- **Opt-in sandbox (CAPEv2):** `nethr sandbox submit --confirm` sends one
+  file to an operator-run CAPE instance (guest network blocked by default;
+  internet only with `--allow-network`) and attaches CAPE signatures as a
+  separate `dynamic` block that never changes the static verdict. NETHR
+  itself never executes samples. Validated only against a fake CAPE server
+  so far.
 - **CLI with first-class JSON:** `schema_version`, structured errors, stable
   exit codes, stdout reserved for the result.
 - **AI-native:** `nethr mcp serve` runs an MCP (stdio) server with typed
@@ -102,6 +108,7 @@ nethr quarantine add suspicious.bin --note "ticket 42"
 nethr quarantine list
 nethr scan --quarantined <sha256>
 nethr quarantine restore <sha256> --to ./restored.bin
+nethr sandbox submit suspicious.bin --confirm          # needs [sandbox] enabled (CAPEv2)
 nethr engines status --format json
 nethr --version --format json
 ```
@@ -189,8 +196,8 @@ are verified without a real ClamAV installation. Phase 2 is implemented.
 Phase 3 (MCP stdio server) is implemented. Phase 4 is implemented for
 documents (PDF, OLE/VBA, OOXML) and in-memory scanning of ZIP entries; LIEF
 was evaluated and not adopted (ADR-0014). Phase 5 is accepted (spec 008,
-ADR-0015): quarantine is implemented; the client for the self-hosted sandbox
-is not implemented yet. Details and criteria in
+ADR-0015): quarantine and the CAPEv2 sandbox client are implemented; the
+client has not yet been run against a real CAPE instance. Details and criteria in
 [ROADMAP.md](ROADMAP.md).
 
 ## License
