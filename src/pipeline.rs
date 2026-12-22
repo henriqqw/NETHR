@@ -1191,7 +1191,7 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
     Ok(analysis)
 }
 
-fn format_utc_millis(now: OffsetDateTime) -> String {
+pub(crate) fn format_utc_millis(now: OffsetDateTime) -> String {
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
         now.year(),

@@ -15,6 +15,7 @@ pub mod engines;
 pub mod error;
 pub mod mcp;
 pub mod pipeline;
+pub mod quarantine;
 pub mod report;
 pub mod rules;
 pub mod security;

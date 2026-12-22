@@ -1,16 +1,18 @@
 # ADR-0015 — External sandbox adapter and local quarantine
 
-Status: **proposed** · Date: 2026-12-22 · Spec: `specs/008-sandbox-and-quarantine.md`
+Status: **accepted** (2026-12-22) · Date: 2026-12-22 · Spec: `specs/008-sandbox-and-quarantine.md`
 
 ## Context
 
 ADR-0002 keeps NETHR static. It allows dynamic analysis only in Phase 5, only
 as an opt-in adapter to an already-operated isolated backend, and only with
 its own ADR and threat model. ROADMAP Phase 5 also asks for an explicit
-quarantine. This ADR is that decision record. It stays **proposed** until the
-operator approves it and answers spec 008 §6 (backend choice).
+quarantine. This ADR is that decision record. The operator approved it on
+2026-12-22: quarantine is implemented first, the sandbox backend is a
+self-hosted sandbox with a REST API, and `--move` is kept. Internet mode for
+the guest is still undecided (spec 008 Q3).
 
-## Decision (proposed)
+## Decision
 
 1. **NETHR never detonates.** The sandbox feature is an HTTPS client of one
    external backend. NETHR does not start VMs, manage snapshots, or run guest
@@ -47,8 +49,8 @@ integrity of reports, and the operator's network.
 | T4 | Information disclosure: API key | Logs, errors, reports | Read from env only, redacted, never persisted (same as VirusTotal) | Low |
 | T5 | Information disclosure: wrong file sent | Path confusion, symlinks | Explicit path only, same path validation as scan, no directories/recursion for submit | Low |
 | T6 | Denial of service | Backend hang, huge report, task leak | LIM-021/022/023, cancel on timeout, failure tests | Low |
-| T7 | Tampering: quarantine store | Another local user or process | Owner-only permissions; hash verified on `scan --quarantined`/`restore` | Medium on shared Windows hosts without ACL support; documented |
-| T8 | Repudiation | Who submitted what, when | History records for quarantine and sandbox submissions | Low |
+| T7 | Tampering: quarantine store | Another local user or process | Unix `0700`/`0400`; Windows read-only attribute with the ACL inherited from the data directory (NETHR edits no ACL: that would need `unsafe` or a new dependency); hash verified on `restore` | Medium on Windows when `--home` points to a shared directory; documented |
+| T8 | Repudiation | Who submitted what, when | Append-only `quarantine/events.jsonl`; analysis history for sandbox submissions | Low |
 | T9 | Network harm from the guest | Sample contacts the internet | Default `none`; `internet` needs a per-run flag; enforced by the backend | Depends on backend |
 
 ## Consequences

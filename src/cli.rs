@@ -10,6 +10,7 @@ use crate::app::{self, FailOn, HashParams, ScanParams};
 use crate::config::{Config, load_config, parse_engine_selection, resolve_home};
 use crate::domain::{TOOL_NAME, TOOL_VERSION, VerdictValue};
 use crate::error::{self, NethrError, Result};
+use crate::quarantine;
 use crate::report;
 use crate::security::{sanitize_inline, validate_input_path};
 
@@ -69,6 +70,8 @@ enum Command {
     Engines(EnginesArgs),
     /// Manage the installed YARA rule sets
     Rules(RulesArgs),
+    /// Local quarantine store (copies are never executed)
+    Quarantine(QuarantineArgs),
     /// Model Context Protocol server
     Mcp(McpArgs),
 }
@@ -96,6 +99,49 @@ enum McpCommand {
 }
 
 #[derive(Args)]
+struct QuarantineArgs {
+    #[command(subcommand)]
+    command: QuarantineCommand,
+}
+
+#[derive(Subcommand)]
+enum QuarantineCommand {
+    /// Copy a file into the quarantine store
+    Add {
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+        /// Delete the original after a verified copy (re-hashed first)
+        #[arg(long = "move", action = ArgAction::SetTrue)]
+        move_original: bool,
+        /// Free-text note stored with the entry (max 1024 bytes)
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
+    },
+    /// List quarantined objects
+    List,
+    /// Show one quarantined object
+    Show {
+        #[arg(value_name = "SHA256")]
+        sha256: String,
+    },
+    /// Copy a quarantined object to a new path (never overwrites)
+    Restore {
+        #[arg(value_name = "SHA256")]
+        sha256: String,
+        #[arg(long, value_name = "PATH")]
+        to: PathBuf,
+    },
+    /// Delete a quarantined object and its metadata
+    Delete {
+        #[arg(value_name = "SHA256")]
+        sha256: String,
+        /// Confirm the deletion
+        #[arg(long, action = ArgAction::SetTrue)]
+        yes: bool,
+    },
+}
+
+#[derive(Args)]
 struct RulesArgs {
     #[command(subcommand)]
     command: RulesCommand,
@@ -119,8 +165,11 @@ enum RulesCommand {
 
 #[derive(Args)]
 struct ScanArgs {
-    #[arg(required = true, value_name = "PATH")]
+    #[arg(required_unless_present = "quarantined", value_name = "PATH")]
     paths: Vec<PathBuf>,
+    /// Scan a quarantined object by SHA-256 instead of PATH arguments
+    #[arg(long, value_name = "SHA256", conflicts_with = "paths")]
+    quarantined: Option<String>,
     #[arg(short = 'r', long, action = ArgAction::SetTrue)]
     recursive: bool,
     #[arg(long = "ignore-glob", value_name = "PATTERN", action = ArgAction::Append)]
@@ -406,8 +455,12 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
                     json!({ "value": args.fail_on }),
                 )
             })?;
+            let paths = match &args.quarantined {
+                Some(digest) => vec![quarantine::object_path(&home, digest)?],
+                None => args.paths.clone(),
+            };
             let params = ScanParams {
-                paths: args.paths.clone(),
+                paths,
                 recursive: args.recursive,
                 ignore_globs: args.ignore_glob.clone(),
                 engine_selection,
@@ -418,6 +471,12 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
                 max_files: args.max_files,
             };
             let outcome = app::scan(params, &config, &home)?;
+            if let (Some(digest), false) = (&args.quarantined, args.no_store)
+                && let Some(crate::domain::ScanJsonItem::Analysis(analysis)) =
+                    outcome.data.analyses.first()
+            {
+                quarantine::record_analysis(&home, digest, &analysis.analysis_id)?;
+            }
             let content = match format {
                 Format::Json => report::render_scan_json(&outcome.data)?,
                 Format::Text => report::render_scan_text(&outcome.data),
@@ -549,6 +608,67 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
                 Ok(0)
             }
         },
+        Command::Quarantine(q) => {
+            let format = parse_format(cli.format.as_deref(), true, false, false, Format::Text)?;
+            let (config, home) = prepare(cli)?;
+            let content = match &q.command {
+                QuarantineCommand::Add {
+                    path,
+                    move_original,
+                    note,
+                } => {
+                    let data = quarantine::add(
+                        &home,
+                        path,
+                        *move_original,
+                        note.as_deref(),
+                        config.limits.max_file_bytes,
+                    )?;
+                    match format {
+                        Format::Json => report::envelope_json("quarantine_add", &data)?,
+                        _ => report::render_quarantine_add_text(&data),
+                    }
+                }
+                QuarantineCommand::List => {
+                    let data = quarantine::list(&home)?;
+                    match format {
+                        Format::Json => report::envelope_json("quarantine_list", &data)?,
+                        _ => report::render_quarantine_list_text(&data),
+                    }
+                }
+                QuarantineCommand::Show { sha256 } => {
+                    let data = quarantine::show(&home, sha256)?;
+                    match format {
+                        Format::Json => report::envelope_json("quarantine_entry", &data)?,
+                        _ => report::render_quarantine_entry_text(&data.entry),
+                    }
+                }
+                QuarantineCommand::Restore { sha256, to } => {
+                    let data = quarantine::restore(&home, sha256, to)?;
+                    match format {
+                        Format::Json => report::envelope_json("quarantine_restore", &data)?,
+                        _ => format!(
+                            "restored: {}\nsha256: {}\nsize: {}\n",
+                            sanitize_inline(&data.path),
+                            data.sha256,
+                            data.size
+                        ),
+                    }
+                }
+                QuarantineCommand::Delete { sha256, yes } => {
+                    if !yes {
+                        return Err(NethrError::usage("quarantine delete requires --yes"));
+                    }
+                    let data = quarantine::delete(&home, sha256)?;
+                    match format {
+                        Format::Json => report::envelope_json("quarantine_delete", &data)?,
+                        _ => format!("deleted: {}\n", data.sha256),
+                    }
+                }
+            };
+            emit_output(&content, None, false, cli.quiet)?;
+            Ok(0)
+        }
     }
 }
 

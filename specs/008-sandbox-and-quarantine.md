@@ -1,11 +1,12 @@
 # 008 — Quarantine and opt-in dynamic sandbox (Phase 5)
 
-Status: **proposed** (awaiting approval) · Version: 0.1 · Date: 2026-12-22 ·
-Decision: ADR-0015
+Status: **accepted** (2026-12-22) · Version: 0.2 · Decision: ADR-0015
 
-Nothing in this spec is implemented. Per ADR-0002 and ROADMAP Phase 5, no
-command, module, trait, or stub exists until this spec and ADR-0015 are
-approved and the sandbox backend is chosen (§6, open questions).
+Approved by the operator on 2026-12-22, with quarantine implemented first.
+§2 (quarantine) is the implemented contract. §3 (sandbox) is accepted, and
+its backend is a self-hosted sandbox with a REST API (Q1). No sandbox code
+exists until its client is implemented and validated against a real run
+(§5).
 
 ## 1. Goals and non-goals
 
@@ -33,56 +34,75 @@ Non-goals:
 
 ```
 <data_dir>/quarantine/
-  objects/<sha256>          sample bytes, read-only, owner-only permissions
+  objects/<sha256>          sample bytes, read-only
   objects/<sha256>.json     metadata (§2.3)
+  events.jsonl              append-only event log (§2.4)
 ```
 
-- The object name is the lowercase SHA-256 of the content; storing the same
-  content twice keeps one object and records the second origin in its
-  metadata.
-- Permissions: on Unix the directory is `0700` and objects are `0400`. On
-  Windows the directory ACL grants only the current user, and objects carry the
-  read-only attribute.
-- The copy is written to `objects/.staging-<uuid>`, hashed while copying,
-  then renamed. A hash mismatch with the pre-copy hash aborts with
-  `E_IO` and removes the staging file.
-- Size limit: LIM-020 (default 256 MiB, configurable) → `E_LIMIT`.
+- The object name is the lowercase SHA-256 of the content. Storing the same
+  content again keeps one object and appends the new origin to its metadata.
+- Permissions: on Unix the `quarantine` and `objects` directories are `0700`
+  and objects are `0400`. On Windows objects carry the read-only attribute,
+  and the directories inherit the ACL of the data directory (under the user
+  profile by default). NETHR does not edit ACLs, because that needs
+  Win32 calls (`unsafe` or a new dependency). This is residual risk T7 of
+  ADR-0015.
+- The copy is written to `objects/.staging-<uuid>` and hashed while copying.
+  It is then renamed into place. If the hash differs from the pre-copy hash,
+  the staging file is removed and the command fails with `E_IO`.
+- Size limit: LIM-001 (`limits.max_file_bytes`) → `E_POLICY_MAX_FILE_BYTES`.
 
 ### 2.2 Commands (CLI, `specs/003` extension)
 
-| Command | Effect | Exit codes |
+| Command | Effect | Errors (exit) |
 |---|---|---|
-| `nethr quarantine add <path> [--move] [--note <text>]` | Copy (or copy then delete the original with `--move`) into the store; history record `quarantine.add` | 0, 2 usage, 3 io/limit |
-| `nethr quarantine list` | List objects with metadata | 0 |
-| `nethr quarantine show <sha256>` | Metadata of one object | 0, 3 not found |
-| `nethr quarantine restore <sha256> --to <path>` | Copy the object to a **new** path (never overwrites; `E_EXISTS`); the original permissions are not restored | 0, 2, 3 |
-| `nethr quarantine delete <sha256> --yes` | Remove object and metadata | 0, 2 without `--yes`, 3 |
-| `nethr scan --quarantined <sha256>` | Static scan of a quarantined object (same pipeline; `input_path` is the object path) | as `scan` |
+| `nethr quarantine add <path> [--move] [--note <text>]` | Copy into the store; with `--move`, delete the original after the verified copy | `E_NOT_FOUND`/`E_NOT_A_FILE`/`E_IO` (1), `E_USAGE` (2), `E_POLICY_PATH`/`E_POLICY_MAX_FILE_BYTES` (4) |
+| `nethr quarantine list` | List objects with metadata, newest first | `E_IO` (1) |
+| `nethr quarantine show <sha256>` | Metadata of one object | `E_NOT_FOUND` (1), `E_USAGE` (2) on an invalid digest |
+| `nethr quarantine restore <sha256> --to <path>` | Copy the object to a **new** path, after verifying its hash | `E_NOT_FOUND`/`E_IO` (1), `E_USAGE` (2) when the target exists (`details.reason: "target_exists"`), `E_POLICY_PATH` (4) |
+| `nethr quarantine delete <sha256> --yes` | Remove the object and its metadata | `E_USAGE` (2) without `--yes`, `E_NOT_FOUND` (1) |
+| `nethr scan --quarantined <sha256>` | Static scan of a quarantined object through the normal pipeline (`input_path` is the object path); when stored, the metadata records `last_analysis_id` | as `scan`; conflicts with `PATH` arguments |
 
 Rules:
 
-- `--move` deletes the original only after the copy is verified, then
-  re-checks that the original still has the same SHA-256 just before deleting
-  it (TOCTOU guard). If the deletion fails, the result is a warning with
-  `original_removed: false`, not an error.
-- `restore` refuses device paths, ADS, and existing targets, and never sets
-  the executable bit.
-- All commands support `--format json` with `kind`
-  `quarantine_entry`/`quarantine_list`; `schema_version` stays `1` (new
-  kinds only).
+- `<sha256>` must be exactly 64 hex digits (case-insensitive, normalized to
+  lowercase); anything else is `E_USAGE`. This also prevents path traversal
+  through the digest.
+- `add` accepts a regular file only. The path is checked with the same
+  device/ADS policy as `scan`, and a symlink is refused (`E_NOT_A_FILE`).
+- `--move` deletes the original only after the copy is verified, and
+  re-hashes the original just before deleting it (TOCTOU guard). If the
+  content changed, or the deletion fails, the original stays,
+  `original_removed` is `false`, and a warning explains why. That outcome is
+  not an error.
+- `restore` refuses device paths and ADS, and creates the target with
+  create-new semantics, so an existing file is never overwritten. It never sets
+  the executable bit (Unix mode `0600`); the read-only attribute is not
+  copied.
+- JSON kinds (new; `schema_version` stays `1`): `quarantine_add`
+  (`entry`, `already_present`, `original_removed`, `warnings`),
+  `quarantine_list` (`items`), `quarantine_entry` (`entry`),
+  `quarantine_restore` (`sha256`, `path`, `size`), `quarantine_delete`
+  (`sha256`).
 
 ### 2.3 Metadata
 
 ```json
 {
   "sha256": "…", "size": 123, "added_at": "RFC 3339",
-  "origins": [{ "path": "…", "host": "<hostname>", "added_at": "…", "moved": false }],
+  "origins": [{ "path": "…", "added_at": "…", "moved": false }],
   "note": "…", "last_analysis_id": null
 }
 ```
 
 `path` and `note` are untrusted text and are sanitized on output like every
-sample-derived field.
+sample-derived field. `note` is limited to 1024 bytes.
+
+### 2.4 Event log
+
+Each `add`, `restore`, and `delete` appends one JSON line to `events.jsonl`:
+`{"event": "add|restore|delete", "sha256", "at", "path"}`. This log is the
+quarantine history record (threat T8). The SQLite schema is unchanged.
 
 ## 3. Dynamic sandbox adapter
 
@@ -164,8 +184,9 @@ executed or fetched.
 
 ### 4.2 Limits
 
-LIM-020 quarantine object size, LIM-021 report size, LIM-022 sandbox timeout,
-LIM-023 submit size: added to `specs/007` when this spec is approved.
+Quarantine reuses LIM-001. LIM-021 (report size), LIM-022 (sandbox
+timeout), and LIM-023 (submit size) are added to `specs/007` together with
+the sandbox client.
 
 ### 4.3 MCP
 
@@ -177,9 +198,10 @@ a new ADR.
 ## 5. Acceptance criteria (for the implementation phase)
 
 - Quarantine: round trip add → list → scan `--quarantined` → restore, with
-  bytes equal and permissions checked on Windows and Linux; restore refuses
-  an existing target; `--move` keeps the original when the hash changed
-  in between.
+  equal bytes and permissions checked (Unix modes; the Windows read-only
+  attribute); restore refuses an existing target; `--move` removes the
+  original only after a verified copy; invalid digests and symlinks are
+  refused; deduplication appends origins.
 - Sandbox: loopback fake backend tests for completed, timeout (cancel call
   observed), backend down, oversized report, malformed report, and missing
   `--confirm` (no request reaches the server).
@@ -187,11 +209,13 @@ a new ADR.
   with the backend version. Until that run happens, the feature is documented
   as unvalidated (no fictitious validation).
 
-## 6. Open questions (require the operator's decision)
+## 6. Decisions and open questions
 
-- **Q1 — Backend:** which isolated backend will be operated (a self-hosted
-  sandbox with a REST API, or a commercial sandbox API)? The adapter targets
-  exactly one.
-- **Q2 — Quarantine `--move`:** keep it, or ship copy-only first?
-- **Q3 — Internet mode:** allow `network = "internet"` at all, even behind
-  `--allow-network`?
+- **Q1 — Backend (decided 2026-12-22):** a self-hosted sandbox with a REST
+  API, operated on isolated hardware or an isolated VM network. The concrete
+  product and API version are fixed when the client is written.
+- **Q2 — Quarantine `--move` (decided 2026-12-22):** kept, with the hash
+  re-check of §2.2.
+- **Q3 — Internet mode (open):** whether `network = "internet"` is allowed
+  at all, even behind `--allow-network`. Until decided, the client offers
+  only `none` and `simulated`.

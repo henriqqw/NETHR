@@ -541,6 +541,61 @@ pub fn render_analysis_markdown(analysis: &Analysis) -> String {
     out
 }
 
+pub fn render_quarantine_entry_text(entry: &crate::quarantine::QuarantineEntry) -> String {
+    let mut out = format!(
+        "sha256: {}\nsize: {}\nadded_at: {}\nnote: {}\nlast_analysis_id: {}\norigins:\n",
+        entry.sha256,
+        entry.size,
+        entry.added_at,
+        entry
+            .note
+            .as_deref()
+            .map(clean)
+            .unwrap_or_else(|| "none".to_string()),
+        entry.last_analysis_id.as_deref().unwrap_or("none"),
+    );
+    for origin in &entry.origins {
+        out.push_str(&format!(
+            "  - {} ({}{})\n",
+            clean(&origin.path),
+            origin.added_at,
+            if origin.moved { ", moved" } else { "" }
+        ));
+    }
+    out
+}
+
+pub fn render_quarantine_add_text(data: &crate::quarantine::AddOutcome) -> String {
+    let mut out = render_quarantine_entry_text(&data.entry);
+    out.push_str(&format!(
+        "already_present: {}\noriginal_removed: {}\n",
+        data.already_present, data.original_removed
+    ));
+    for warning in &data.warnings {
+        out.push_str(&format!("warning: {}\n", clean(warning)));
+    }
+    out
+}
+
+pub fn render_quarantine_list_text(data: &crate::quarantine::ListOutcome) -> String {
+    if data.items.is_empty() {
+        return "quarantine is empty\n".to_string();
+    }
+    let mut out = String::new();
+    for entry in &data.items {
+        let origin = entry
+            .origins
+            .last()
+            .map(|o| clean(&o.path))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{}  {:>12}  {}  {}\n",
+            entry.sha256, entry.size, entry.added_at, origin
+        ));
+    }
+    out
+}
+
 pub fn render_rules_update_json(data: &crate::rules::RulesUpdateData) -> Result<String> {
     envelope_json("rules_update", data)
 }
