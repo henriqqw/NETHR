@@ -178,9 +178,9 @@ Deliverables:
 Status (2026-12-22): deliverables 1–6 **done** (`src/mcp.rs`,
 `RootPolicy` in `src/security.rs`, `tests/mcp_server.rs`; spec 006 v0.2,
 ADR-0009 accepted). The contract tests drive the real binary with a minimal
-JSON-RPC client written in the test; a third-party MCP client (such as an AI
-assistant's client) has not been connected yet, so that part of the exit
-criterion is still open. On Windows the symlink-escape case is skipped when
+JSON-RPC client written in the test. On 2026-12-22 the official MCP Python
+SDK (`mcp` 2.4.0, stdio client) also drove the release binary end to end
+(`TESTING.md` §9), which closes the real-client part of the exit criterion. On Windows the symlink-escape case is skipped when
 symlinks cannot be created; on Linux it is mandatory.
 
 Exit criterion: FR-019/FR-020; all contract tests from spec 006;

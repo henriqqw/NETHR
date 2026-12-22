@@ -212,6 +212,32 @@ are in §9 below.
 
 ## 9. Recorded results
 
+### 2026-12-22 — MCP server with a third-party client
+
+Client: the official MCP Python SDK, `mcp` 2.4.0 (`ClientSession` over
+`stdio_client`), installed in a throwaway venv outside the repository.
+Server: the release `nethr.exe` at commit `5c1e3af`, started as
+`nethr --home <tmp> mcp serve --allow-root <fixtures dir>`. The driver script
+is not committed; it lived in the session scratchpad.
+
+Observed on Windows 10:
+
+- The handshake negotiated protocol `2025-11-25`, which is newer than the
+  `2025-06-18` pinned in `tests/mcp_server.rs`. The server identified itself
+  as `nethr 0.1.0`.
+- `tools/list` returned the 6 read-only tools; `nethr_rules_update` was
+  absent without `--allow-mutations`.
+- `nethr_hash` returned the expected SHA-256 of `hello world`.
+- `nethr_scan` worked and carried `_meta {"nethr.untrusted_content": true}`.
+- `nethr_get_analysis`, `nethr_list_analyses`, `nethr_report` (markdown,
+  1,042 bytes, `text/markdown`), and `nethr_engines_status` all succeeded.
+- A path outside the root was refused with `isError` and `E_POLICY_PATH`.
+- Unknown arguments (`limit` on `nethr_get_analysis`) were rejected with
+  `E_USAGE` and the list of accepted fields.
+
+Not covered: an AI assistant's own client (for example registering the
+server in Claude Code), and Linux.
+
 ### 2026-12-22 — CAPEv2 sandbox client (spec 008 §3)
 
 Code: commit `9cb97e1` (`src/sandbox.rs`, `tests/sandbox_cape.rs`,
@@ -318,8 +344,8 @@ and outside, ADS and device paths on Windows, two roots), two concurrent
 recursive scans plus a status call (44 analyses stored, none lost), and EOF
 shutdown with exit 0.
 
-Limitations: the client is a minimal JSON-RPC client written in the test; no
-third-party MCP client was connected. JSON Schema validation is structural
+Limitations: the client is a minimal JSON-RPC client written in the test (a
+third-party client was connected later; see the 2026-12-22 entry above). JSON Schema validation is structural
 (object schemas with the documented properties), not a full validator.
 `nethr_rules_update` by URL was tested only for its argument errors here (the
 download path is covered by `tests/rules_update.rs`).

@@ -1,9 +1,13 @@
 # Changelog
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-The project has no release yet; the version follows SemVer when published.
+The version follows SemVer.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-22
+
+First release: everything below shipped in v0.1.0.
 
 ### Added
 
@@ -194,7 +198,12 @@ The project has no release yet; the version follows SemVer when published.
 
 ### Notes
 
-- No release or published binary exists. Phase 1 exit criteria are verified
+- v0.1.0 binaries: Windows x86_64 (MSVC) and Linux x86_64 (glibc), built
+  locally from the tagged commit, with SHA-256 checksums. Not verified in this
+  release: a real ClamAV run, real VirusTotal requests, and a real CAPE run
+  (all covered by local fake servers); the MCP server was also checked with
+  the official MCP Python SDK.
+- Phase 1 exit criteria are verified
   on Windows and Linux; the real EICAR match runs on Linux (Windows Defender
   blocks it on the development host). `cargo audit` reports no vulnerabilities
   and no warnings; `cargo deny check` passes without advisory ignores. The

@@ -10,9 +10,9 @@ JSON and an MCP (stdio) server for agents.
 > read-only ZIP analyzer (ADR-0010), the script heuristics, the HTML report,
 > and controlled `rules update` complete Phase 2; the MCP stdio server
 > completes Phase 3; Phase 4 adds document analyzers and ZIP entry scanning;
-> Phase 5 adds quarantine and an opt-in CAPEv2 sandbox client.** No
-> release has been published. Validated with Rust
-> 1.98.0 on Windows 10 x86_64 (206 tests) and Linux x86_64 (209 tests,
+> Phase 5 adds quarantine and an opt-in CAPEv2 sandbox client.** Current
+> release: **v0.1.0** (GitHub Releases, Windows and Linux x86_64). Validated
+> with Rust 1.98.0 on Windows 10 x86_64 (217 tests) and Linux x86_64 (220 tests,
 > including the real EICAR match): fmt and clippy `-D warnings`
 > pass on both; `cargo test --locked` passes; the Windows release build passes
 > and MSRV 1.95 checks pass on Linux; `cargo audit` reports no vulnerabilities
@@ -88,6 +88,23 @@ JSON and an MCP (stdio) server for agents.
 | `inconclusive` | a selected check failed, timed out, or was truncated, with no medium+ finding |
 
 Full policy in [specs/002](specs/002-analysis-pipeline.md) §6.
+
+## Install
+
+Download the archive for your platform from the
+[v0.1.0 release](https://github.com/henriqqw/NETHR/releases/tag/v0.1.0)
+(`x86_64-pc-windows-msvc` zip or `x86_64-unknown-linux-gnu` tar.gz) and
+check it against `SHA256SUMS` before use:
+
+```powershell
+Get-FileHash .\nethr-v0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+```
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+Or build from source (below). The binaries are not code-signed.
 
 ## CLI usage
 
