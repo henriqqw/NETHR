@@ -1187,6 +1187,7 @@ pub fn analyze_file(path: &Path, ctx: &PipelineContext<'_>) -> Result<Analysis> 
         findings,
         indicators: extracted_indicators,
         coverage,
+        dynamic: None,
     };
     Ok(analysis)
 }

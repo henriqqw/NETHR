@@ -103,6 +103,43 @@ fn push_analysis_text(out: &mut String, analysis: &Analysis) {
             );
         }
     }
+    if let Some(dynamic) = &analysis.dynamic {
+        let _ = writeln!(
+            out,
+            "dynamic ({}, separate from the static verdict): status={} verdict={} task_id={} network={} route={} malscore={}",
+            clean(&dynamic.backend),
+            clean(&dynamic.status),
+            dynamic.verdict.as_str(),
+            dynamic
+                .task_id
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| "none".to_string()),
+            clean(&dynamic.network),
+            clean(&dynamic.route),
+            dynamic
+                .malscore
+                .map(|m| m.to_string())
+                .unwrap_or_else(|| "none".to_string()),
+        );
+        for finding in &dynamic.findings {
+            let _ = writeln!(
+                out,
+                "  - {}/{} {} {}",
+                finding.severity.as_str(),
+                finding.confidence.as_str(),
+                clean(&finding.finding_key),
+                clean(&finding.title)
+            );
+        }
+        for limitation in &dynamic.limitations {
+            let _ = writeln!(
+                out,
+                "  ! {}: {}",
+                clean(&limitation.code),
+                clean(&limitation.detail)
+            );
+        }
+    }
 }
 
 pub fn render_analysis_text(analysis: &Analysis) -> String {
@@ -490,6 +527,45 @@ pub fn render_analysis_markdown(analysis: &Analysis) -> String {
         out.push_str("No findings.\n\n");
     } else {
         for (index, finding) in analysis.findings.iter().enumerate() {
+            push_finding_markdown(&mut out, index + 1, finding);
+        }
+    }
+
+    if let Some(dynamic) = &analysis.dynamic {
+        out.push_str("## Dynamic analysis\n\n");
+        out.push_str(
+            "> Sandbox results are separate: they never change the static verdict above.\n\n",
+        );
+        let _ = writeln!(
+            out,
+            "- **Backend:** {} ({})\n- **Status:** {}\n- **Dynamic verdict:** {}\n- **Task:** {}\n- **Network:** {} (route {})\n- **Malscore:** {}\n",
+            markdown_inline(&dynamic.backend),
+            markdown_inline(&dynamic.endpoint),
+            markdown_inline(&dynamic.status),
+            dynamic.verdict.as_str(),
+            dynamic
+                .task_id
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| "-".to_string()),
+            markdown_inline(&dynamic.network),
+            markdown_inline(&dynamic.route),
+            dynamic
+                .malscore
+                .map(|m| m.to_string())
+                .unwrap_or_else(|| "-".to_string()),
+        );
+        for limitation in &dynamic.limitations {
+            let _ = writeln!(
+                out,
+                "- `{}`: {}",
+                markdown_inline(&limitation.code),
+                markdown_inline(&limitation.detail)
+            );
+        }
+        if !dynamic.limitations.is_empty() {
+            out.push('\n');
+        }
+        for (index, finding) in dynamic.findings.iter().enumerate() {
             push_finding_markdown(&mut out, index + 1, finding);
         }
     }

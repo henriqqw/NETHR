@@ -288,6 +288,41 @@ impl Default for McpConfig {
     }
 }
 
+/// `[sandbox]` (spec 008 §3.2). Validated when `sandbox submit` runs.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SandboxConfig {
+    pub enabled: bool,
+    pub backend: String,
+    pub endpoint: String,
+    pub api_key_env: String,
+    pub network: String,
+    pub timeout_seconds: u64,
+    pub grace_seconds: u64,
+    pub poll_interval_ms: u64,
+    pub max_sample_bytes: u64,
+    pub max_report_bytes: u64,
+    pub options: String,
+}
+
+impl Default for SandboxConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            backend: "cape".to_string(),
+            endpoint: String::new(),
+            api_key_env: "NETHR_SANDBOX_API_KEY".to_string(),
+            network: "none".to_string(),
+            timeout_seconds: 300,
+            grace_seconds: 300,
+            poll_interval_ms: 5000,
+            max_sample_bytes: 64 * 1024 * 1024,
+            max_report_bytes: 16 * 1024 * 1024,
+            options: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -297,6 +332,7 @@ pub struct Config {
     pub rules: RulesConfig,
     pub engines: EnginesConfig,
     pub mcp: McpConfig,
+    pub sandbox: SandboxConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -682,6 +718,19 @@ api_base_url = "https://www.virustotal.com/api/v3"
 
 [mcp]
 max_report_bytes = 1048576
+
+[sandbox]
+enabled = false # opt-in; every run also needs --confirm (spec 008)
+backend = "cape"
+endpoint = "" # e.g. https://cape.internal:8000
+api_key_env = "NETHR_SANDBOX_API_KEY"
+network = "none" # none | simulated | internet (internet also needs --allow-network)
+timeout_seconds = 300
+grace_seconds = 300
+poll_interval_ms = 5000
+max_sample_bytes = 67108864
+max_report_bytes = 16777216
+options = ""
 "#
 }
 

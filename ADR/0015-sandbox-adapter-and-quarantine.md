@@ -9,8 +9,8 @@ as an opt-in adapter to an already-operated isolated backend, and only with
 its own ADR and threat model. ROADMAP Phase 5 also asks for an explicit
 quarantine. This ADR is that decision record. The operator approved it on
 2026-12-22: quarantine is implemented first, the sandbox backend is a
-self-hosted sandbox with a REST API, and `--move` is kept. Internet mode for
-the guest is still undecided (spec 008 Q3).
+self-hosted CAPEv2 instance, `--move` is kept, and guest internet access is
+allowed only with `--allow-network` on the run.
 
 ## Decision
 
@@ -56,7 +56,8 @@ integrity of reports, and the operator's network.
 ## Consequences
 
 - Real dynamic analysis depends on infrastructure that NETHR does not ship.
-  Without a backend, the feature reports `E_ENGINE_UNAVAILABLE`.
+  With the sandbox disabled the command fails with `E_CONFIG`; with an
+  unreachable backend the analysis carries `dynamic.status: "error"`.
 - Validation needs a real backend run (spec 008 §5). Fake-server tests alone
   do not count as validation, per AGENTS.md.
 - The quarantine store is a new persistent area under `data_dir`, covered by

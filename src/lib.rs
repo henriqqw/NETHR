@@ -18,6 +18,7 @@ pub mod pipeline;
 pub mod quarantine;
 pub mod report;
 pub mod rules;
+pub mod sandbox;
 pub mod security;
 pub mod storage;
 pub mod verdict;

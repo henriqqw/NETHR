@@ -46,6 +46,9 @@ Defaults; overridable by configuration/CLI, unless indicated. Invalid values
 | LIM-011 | `max_walk_depth` | 32 | directory recursion |
 | LIM-012 | `mcp.max_report_bytes` | 1,048,576 | textual response of `nethr_report` in MCP |
 | LIM-013 | HashDB | 64 files; 256 MiB total input bytes; 5,000,000 unique hashes (fixed constants in v0.1, not configurable) | local HashDB loading |
+| LIM-021 | `sandbox.max_report_bytes` | 16,777,216 | CAPE JSON report read (spec 008 §3.4) |
+| LIM-022 | `sandbox.timeout_seconds` (+ `grace_seconds`) | 300 (+300) | CAPE analysis timeout and client wait |
+| LIM-023 | `sandbox.max_sample_bytes` | 67,108,864 | bytes submitted to CAPE |
 
 Application rules:
 

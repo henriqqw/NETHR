@@ -127,6 +127,9 @@ pub enum SourceType {
     Script,
     Strings,
     Document,
+    /// Dynamic findings imported from a sandbox report (spec 008 §3.4); they
+    /// appear only in `Analysis::dynamic`.
+    Sandbox,
 }
 
 impl SourceType {
@@ -142,6 +145,7 @@ impl SourceType {
             SourceType::Script => "script",
             SourceType::Strings => "strings",
             SourceType::Document => "document",
+            SourceType::Sandbox => "sandbox",
         }
     }
 }
@@ -487,6 +491,27 @@ pub struct Analysis {
     pub findings: Vec<Finding>,
     pub indicators: Vec<Indicator>,
     pub coverage: Coverage,
+    /// Sandbox results (spec 008 §3.3); never affects `verdict` or `coverage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic: Option<DynamicAnalysis>,
+}
+
+/// Dynamic-analysis block attached by `sandbox submit`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DynamicAnalysis {
+    pub backend: String,
+    pub endpoint: String,
+    pub task_id: Option<u64>,
+    /// `completed`, `timeout`, or `error`.
+    pub status: String,
+    pub network: String,
+    pub route: String,
+    pub duration_ms: u64,
+    pub malscore: Option<f64>,
+    /// `suspicious` or `unknown` only.
+    pub verdict: VerdictValue,
+    pub findings: Vec<Finding>,
+    pub limitations: Vec<Limitation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

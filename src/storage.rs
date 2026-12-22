@@ -318,6 +318,7 @@ mod tests {
                 limitations: Vec::new(),
                 checks: Vec::new(),
             },
+            dynamic: None,
         }
     }
 

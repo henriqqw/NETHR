@@ -1,12 +1,11 @@
 # 008 — Quarantine and opt-in dynamic sandbox (Phase 5)
 
-Status: **accepted** (2026-12-22) · Version: 0.2 · Decision: ADR-0015
+Status: **accepted** (2026-12-22) · Version: 0.3 · Decision: ADR-0015
 
 Approved by the operator on 2026-12-22, with quarantine implemented first.
-§2 (quarantine) is the implemented contract. §3 (sandbox) is accepted, and
-its backend is a self-hosted sandbox with a REST API (Q1). No sandbox code
-exists until its client is implemented and validated against a real run
-(§5).
+§2 (quarantine) and §3 (CAPEv2 sandbox client) are implemented. The
+sandbox client is tested against a loopback fake CAPE server only. It counts
+as validated only after a real CAPE run is recorded (§5).
 
 ## 1. Goals and non-goals
 
@@ -104,68 +103,130 @@ Each `add`, `restore`, and `delete` appends one JSON line to `events.jsonl`:
 `{"event": "add|restore|delete", "sha256", "at", "path"}`. This log is the
 quarantine history record (threat T8). The SQLite schema is unchanged.
 
-## 3. Dynamic sandbox adapter
+## 3. Dynamic sandbox adapter (CAPE)
 
 ### 3.1 Backend model
 
-NETHR talks to **one** operator-configured backend over HTTPS (HTTP is
-allowed only for loopback). The backend owns isolation: VM or bare-metal
-detonation, a clean snapshot per run, network policy, and teardown. NETHR only:
+NETHR talks to **one** operator-run CAPEv2 instance through its REST API
+(`/apiv2/`). HTTPS is required, and plain HTTP is allowed only for loopback, as
+for VirusTotal. CAPE owns isolation: guest VMs, a clean snapshot per task,
+network routing, and teardown. NETHR only:
 
-1. submits the sample bytes plus options (timeout, network mode);
-2. polls the task status with bounded backoff;
+1. submits the sample bytes with a timeout and a route;
+2. polls the task status at a fixed interval until the task is reported,
+   fails, or the client timeout expires;
 3. downloads the JSON report (size limit LIM-021, default 16 MiB);
-4. maps it into `dynamic_findings`.
+4. maps the confirmed report fields into `dynamic.findings`.
 
-The exact backend API is open question Q1. The adapter is a small typed client
-for that API, with no plugin system.
+API calls (CAPEv2 `web/apiv2`, checked against its source on 2026-12-22):
+
+| Step | Request | Response used |
+|---|---|---|
+| Submit | `POST /apiv2/tasks/create/file/`, multipart: `file`, `timeout`, `route`, plus `options` when configured | `error` must be `false` or `[]`; task id = `data.task_ids[0]` |
+| Poll | `GET /apiv2/tasks/status/<id>/` | `data` = status string |
+| Report | `GET /apiv2/tasks/get/report/<id>/json/` | the report object |
+| Cancel | `POST /apiv2/tasks/status/<id>/` with form `status=stop` | best effort; the outcome is recorded |
+
+Authentication: when the environment variable named by `api_key_env` is
+set and non-empty, NETHR sends `Authorization: Token <value>`. Otherwise no
+header is sent, which suits instances with token auth disabled. The value is
+never stored, logged, or put into output.
+
+Status handling: `reported` → fetch the report. `failed_analysis`,
+`failed_processing`, `failed_reporting`, and `banned` → `dynamic.status:
+"error"`. Any other value (`pending`, `running`, `completed`,
+`distributed`, `recovered`, and unknown values) → keep polling.
 
 ### 3.2 Configuration
 
 ```toml
 [sandbox]
-enabled = false                     # default
-backend = "<chosen backend id>"
-endpoint = "https://sandbox.internal:8090"
-api_key_env = "NETHR_SANDBOX_API_KEY"  # read from the environment only, never stored
-network = "none"                    # none | simulated ; "internet" requires --allow-network per run
-timeout_seconds = 300               # LIM-022, max 1800
-max_sample_bytes = 67108864         # LIM-023
+enabled = false                         # default
+backend = "cape"                        # only accepted value
+endpoint = "https://cape.internal:8000" # base URL; /apiv2/... is appended
+api_key_env = "NETHR_SANDBOX_API_KEY"   # optional token, environment only
+network = "none"                        # none | simulated | internet
+timeout_seconds = 300                   # LIM-022, 1..=1800; analysis timeout sent to CAPE
+grace_seconds = 300                     # 0..=3600; extra client wait for queueing/processing
+poll_interval_ms = 5000                 # 50..=60000
+max_sample_bytes = 67108864             # LIM-023
+max_report_bytes = 16777216             # LIM-021
+options = ""                            # optional CAPE options string, passed verbatim
 ```
+
+Network mapping to CAPE routes:
+
+| NETHR `network` | CAPE `route` | Meaning |
+|---|---|---|
+| `none` | `drop` | all non-CAPE guest traffic is dropped. CAPE's own `none` route means "no routing rules" and does **not** block traffic, so it is never sent |
+| `simulated` | `inetsim` | requests are answered by INetSim |
+| `internet` | `internet` | real internet access through the configured interface |
+
+`internet` requires both `network = "internet"` in config (or `--network
+internet`) **and** `--allow-network` on the run (spec 008 Q3, decided
+2026-12-22). Otherwise → `E_USAGE`, and nothing is sent.
+
+The client timeout is `timeout_seconds` + `grace_seconds`, which covers
+queueing and processing. When it expires, NETHR sends the cancel request and reports
+`SANDBOX_TIMEOUT`.
 
 ### 3.3 Command
 
-`nethr sandbox submit <path | --quarantined sha256> --confirm [--network simulated|internet --allow-network] [--timeout N]`
+`nethr sandbox submit <PATH | --quarantined SHA256> --confirm [--network
+none|simulated|internet] [--allow-network] [--timeout N] [--no-store]
+[--engines LIST]`
 
 - `--confirm` is mandatory on every run. Without it → `E_USAGE`, and nothing
-  is sent.
-- `sandbox.enabled = false` → `E_ENGINE_UNAVAILABLE` (`details.reason:
-  "disabled"`).
-- The result is a normal analysis (`kind: analysis`) with an additional
-  optional object `dynamic` (new optional field; `schema_version` stays 1):
+  is read or sent.
+- `sandbox.enabled = false` → `E_CONFIG` (`details.reason:
+  "sandbox_disabled"`). An invalid endpoint or backend → `E_CONFIG`.
+- A file over `max_sample_bytes` → `E_POLICY_MAX_FILE_BYTES`.
+- The static pipeline runs first, exactly as `scan` (same engines option). The
+  output is the `scan_result` document with one analysis. That analysis
+  carries a new optional object `dynamic` (`schema_version` stays 1):
 
 ```json
 "dynamic": {
-  "backend": "…", "task_id": "…", "status": "completed|timeout|error",
-  "network": "none", "duration_ms": 0,
-  "findings": [ /* same Finding shape, source.type = "sandbox" */ ],
-  "limitations": [ /* e.g. SANDBOX_TIMEOUT, SANDBOX_REPORT_LIMIT */ ]
+  "backend": "cape", "endpoint": "https://cape.internal:8000",
+  "task_id": 42, "status": "completed|timeout|error",
+  "network": "none", "route": "drop", "duration_ms": 0,
+  "malscore": 3.5,
+  "verdict": "suspicious|unknown",
+  "findings": [ /* Finding shape, source.type = "sandbox", source.name = "cape" */ ],
+  "limitations": [ /* SANDBOX_TIMEOUT, SANDBOX_ERROR, SANDBOX_REPORT_LIMIT */ ]
 }
 ```
 
-- Static findings and verdict are computed exactly as today. Dynamic findings
-  live only in `dynamic.findings` and produce a separate
-  `dynamic.verdict`; the static `verdict` is never changed by sandbox output.
-- Errors: backend unreachable → `E_ENGINE_UNAVAILABLE`; timeout →
-  `dynamic.status: "timeout"` plus `SANDBOX_TIMEOUT`, and NETHR sends the
-  backend's cancel/kill call; oversized report → `SANDBOX_REPORT_LIMIT`.
+- Backend failures do not make the command fail; they are recorded in
+  `dynamic`. Each one sets `dynamic.status: "error"` with a `SANDBOX_ERROR`
+  limitation: unreachable endpoint, HTTP status ≠ 200, `error: true`
+  in a response, a malformed response, or a failed task. The exit code follows
+  the static result and `--fail-on`, as for `scan`.
+- The static `verdict` and `coverage` are computed exactly as today and are
+  never changed by sandbox output. When stored, the snapshot includes
+  `dynamic`, so `report` shows it later.
 
 ### 3.4 Report import
 
-The backend report is hostile data: it is parsed with size and depth limits.
-Only known fields are mapped (signatures/behaviors with severity, contacted
-hosts, dropped-file hashes). Every string is sanitized. Nothing in it is
-executed or fetched.
+The report is hostile data. It is read up to `max_report_bytes` (over →
+`SANDBOX_REPORT_LIMIT`, no findings) and parsed as JSON. Only these
+confirmed fields are imported:
+
+- `signatures[]`: `name`, `description`, `severity`, `confidence`,
+  `families`. Each signature becomes one finding with key
+  `sandbox:<name>`. Severity maps `≤1` → `low`, `2` → `medium`, `≥3` →
+  `high`. Confidence maps `≥80` → `high`, `≥40` → `medium`, otherwise
+  `low`. Evidence is the description plus families, sanitized and truncated.
+  At most 200 signatures are imported (more → `SANDBOX_REPORT_LIMIT`).
+- `malscore`: a number, copied into `dynamic.malscore` as information only.
+
+Network contacts and dropped files are **not imported**. Their report key
+names were not confirmed from CAPE's source, and they get added only after a
+real report confirms them. Nothing in the report is executed or fetched.
+
+`dynamic.verdict`: `suspicious` when any imported finding is `medium` or
+`high`; otherwise `unknown`. Dynamic analysis never yields `clean` (evasive
+samples can stay idle) and never `malicious` on its own.
 
 ## 4. Security requirements
 
@@ -185,8 +246,7 @@ executed or fetched.
 ### 4.2 Limits
 
 Quarantine reuses LIM-001. LIM-021 (report size), LIM-022 (sandbox
-timeout), and LIM-023 (submit size) are added to `specs/007` together with
-the sandbox client.
+timeout), and LIM-023 (submit size) are listed in `specs/007`.
 
 ### 4.3 MCP
 
@@ -216,6 +276,6 @@ a new ADR.
   product and API version are fixed when the client is written.
 - **Q2 — Quarantine `--move` (decided 2026-12-22):** kept, with the hash
   re-check of §2.2.
-- **Q3 — Internet mode (open):** whether `network = "internet"` is allowed
-  at all, even behind `--allow-network`. Until decided, the client offers
-  only `none` and `simulated`.
+- **Q3 — Internet mode (decided 2026-12-22):** allowed only when the run
+  passes `--allow-network`.
+- **Backend product (decided 2026-12-22):** CAPEv2.

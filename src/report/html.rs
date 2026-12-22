@@ -297,6 +297,56 @@ fn push_analysis(out: &mut String, analysis: &Analysis, heading: &str) {
         out.push_str("</tbody>\n</table>\n");
     }
 
+    if let Some(dynamic) = &analysis.dynamic {
+        out.push_str("<h3>Dynamic analysis</h3>\n<p>Sandbox results are separate: they never change the static verdict.</p>\n<ul>\n");
+        let items = [
+            (
+                "Backend",
+                format!("{} ({})", dynamic.backend, dynamic.endpoint),
+            ),
+            ("Status", dynamic.status.clone()),
+            ("Dynamic verdict", dynamic.verdict.as_str().to_string()),
+            (
+                "Task",
+                dynamic
+                    .task_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+            ),
+            (
+                "Network",
+                format!("{} (route {})", dynamic.network, dynamic.route),
+            ),
+            (
+                "Malscore",
+                dynamic
+                    .malscore
+                    .map(|m| m.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+            ),
+        ];
+        for (label, value) in items {
+            let _ = writeln!(
+                out,
+                "<li><strong>{}:</strong> {}</li>",
+                label,
+                escape(&value)
+            );
+        }
+        for limitation in &dynamic.limitations {
+            let _ = writeln!(
+                out,
+                "<li><strong>{}:</strong> {}</li>",
+                escape(&limitation.code),
+                escape(&limitation.detail)
+            );
+        }
+        out.push_str("</ul>\n");
+        for (index, finding) in dynamic.findings.iter().enumerate() {
+            push_finding(out, index + 1, finding);
+        }
+    }
+
     out.push_str("<h3>Reproducibility</h3>\n<ul>\n");
     let _ = writeln!(
         out,

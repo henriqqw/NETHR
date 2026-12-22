@@ -72,6 +72,8 @@ enum Command {
     Rules(RulesArgs),
     /// Local quarantine store (copies are never executed)
     Quarantine(QuarantineArgs),
+    /// Opt-in dynamic analysis on an operator-run CAPE sandbox
+    Sandbox(SandboxArgs),
     /// Model Context Protocol server
     Mcp(McpArgs),
 }
@@ -95,6 +97,44 @@ enum McpCommand {
         /// Enable mutating tools (nethr_rules_update)
         #[arg(long = "allow-mutations", action = ArgAction::SetTrue)]
         allow_mutations: bool,
+    },
+}
+
+#[derive(Args)]
+struct SandboxArgs {
+    #[command(subcommand)]
+    command: SandboxCommand,
+}
+
+#[derive(Subcommand)]
+enum SandboxCommand {
+    /// Submit one file to the configured CAPE instance (needs --confirm)
+    Submit {
+        #[arg(required_unless_present = "quarantined", value_name = "PATH")]
+        path: Option<PathBuf>,
+        /// Submit a quarantined object by SHA-256 instead of PATH
+        #[arg(long, value_name = "SHA256", conflicts_with = "path")]
+        quarantined: Option<String>,
+        /// Required on every run: the sample will be detonated by the backend
+        #[arg(long, action = ArgAction::SetTrue)]
+        confirm: bool,
+        /// Guest network: none | simulated | internet
+        #[arg(long, value_name = "MODE")]
+        network: Option<String>,
+        /// Allow network mode internet for this run
+        #[arg(long = "allow-network", action = ArgAction::SetTrue)]
+        allow_network: bool,
+        /// CAPE analysis timeout in seconds (1..=1800)
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<u64>,
+        #[arg(long, value_name = "LIST", default_value = "auto")]
+        engines: String,
+        #[arg(long = "rules-dir", value_name = "DIR", action = ArgAction::Append)]
+        rules_dir: Vec<PathBuf>,
+        #[arg(long = "no-store", action = ArgAction::SetTrue)]
+        no_store: bool,
+        #[arg(long = "fail-on", value_name = "VERDICT", default_value = "never")]
+        fail_on: String,
     },
 }
 
@@ -606,6 +646,67 @@ fn execute(cli: &Cli, command: &Command) -> Result<i32> {
                 };
                 emit_output(&content, None, false, cli.quiet)?;
                 Ok(0)
+            }
+        },
+        Command::Sandbox(sandbox) => match &sandbox.command {
+            SandboxCommand::Submit {
+                path,
+                quarantined,
+                confirm,
+                network,
+                allow_network,
+                timeout,
+                engines,
+                rules_dir,
+                no_store,
+                fail_on,
+            } => {
+                let format = parse_format(cli.format.as_deref(), true, false, true, Format::Text)?;
+                if !confirm {
+                    return Err(NethrError::usage_with(
+                        "sandbox submit requires --confirm: the backend will execute the sample",
+                        json!({ "reason": "confirm_required" }),
+                    ));
+                }
+                let (config, home) = prepare(cli)?;
+                let fail_on_value = FailOn::parse(fail_on).ok_or_else(|| {
+                    NethrError::usage_with(
+                        "invalid value for --fail-on",
+                        json!({ "value": fail_on }),
+                    )
+                })?;
+                let target = match (path, quarantined) {
+                    (_, Some(digest)) => quarantine::object_path(&home, digest)?,
+                    (Some(path), None) => path.clone(),
+                    (None, None) => {
+                        return Err(NethrError::usage("a PATH or --quarantined is required"));
+                    }
+                };
+                let params = app::SandboxParams {
+                    path: target,
+                    engine_selection: parse_engine_selection(engines)?,
+                    rules_dirs: rules_dir.clone(),
+                    no_store: *no_store,
+                    fail_on: fail_on_value,
+                    network: network.clone(),
+                    allow_network: *allow_network,
+                    timeout_seconds: *timeout,
+                };
+                let outcome = app::sandbox_submit(params, &config, &home)?;
+                if let (Some(digest), false) = (quarantined, *no_store)
+                    && let Some(crate::domain::ScanJsonItem::Analysis(analysis)) =
+                        outcome.data.analyses.first()
+                {
+                    quarantine::record_analysis(&home, digest, &analysis.analysis_id)?;
+                }
+                let content = match format {
+                    Format::Json => report::render_scan_json(&outcome.data)?,
+                    Format::Text => report::render_scan_text(&outcome.data),
+                    Format::Html => report::html::render_scan_html(&outcome.data),
+                    _ => return Err(NethrError::usage("unsupported output format")),
+                };
+                emit_output(&content, None, false, cli.quiet)?;
+                Ok(outcome.exit_code)
             }
         },
         Command::Quarantine(q) => {

@@ -72,6 +72,17 @@ pub struct ScanOutcome {
     pub exit_code: i32,
 }
 
+pub struct SandboxParams {
+    pub path: PathBuf,
+    pub engine_selection: EngineSelection,
+    pub rules_dirs: Vec<PathBuf>,
+    pub no_store: bool,
+    pub fail_on: FailOn,
+    pub network: Option<String>,
+    pub allow_network: bool,
+    pub timeout_seconds: Option<u64>,
+}
+
 pub struct HashParams {
     pub paths: Vec<PathBuf>,
     pub recursive: bool,
@@ -413,6 +424,98 @@ pub fn scan(params: ScanParams, config: &Config, home: &Path) -> Result<ScanOutc
     };
     Ok(ScanOutcome {
         data: ScanResultData { analyses, summary },
+        exit_code,
+    })
+}
+
+/// `sandbox submit` (spec 008 §3.3): static analysis as `scan`, then the
+/// CAPE run attached as `analysis.dynamic`. Configuration and network
+/// checks happen before the file is read or anything is sent.
+pub fn sandbox_submit(params: SandboxParams, config: &Config, home: &Path) -> Result<ScanOutcome> {
+    let settings = crate::sandbox::settings(&config.sandbox, params.timeout_seconds)?;
+    let network = crate::sandbox::resolve_network(
+        &config.sandbox.network,
+        params.network.as_deref(),
+        params.allow_network,
+    )?;
+    let effective = effective_limits(config, None, None)?;
+    let resolved = resolve_inputs(
+        std::slice::from_ref(&params.path),
+        false,
+        &[],
+        1,
+        config.limits.max_walk_depth,
+    )?;
+    let path = match resolved.items.into_iter().next() {
+        Some(InputItem::File(path)) => path,
+        // A single non-recursive path makes resolve_inputs return its error directly.
+        Some(InputItem::Error { .. }) | None => {
+            return Err(NethrError::internal(
+                "sandbox input did not resolve to one file",
+            ));
+        }
+    };
+    let size = std::fs::metadata(&path)
+        .map_err(|err| NethrError::io_path("stat", path.display().to_string(), &err))?
+        .len();
+    if size > settings.max_sample_bytes {
+        return Err(NethrError::max_file_bytes(
+            path.display().to_string(),
+            settings.max_sample_bytes,
+            Some(size),
+        ));
+    }
+
+    let engines =
+        EngineRuntime::prepare(config, params.engine_selection, &params.rules_dirs, home)?;
+    let ctx = PipelineContext {
+        config,
+        limits: effective,
+        engines: &engines,
+    };
+    let mut analysis = pipeline::analyze_file(&path, &ctx)?;
+    let mut bytes = Vec::new();
+    File::open(&path)
+        .and_then(|file| {
+            file.take(settings.max_sample_bytes + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|err| NethrError::io_path("read", path.display().to_string(), &err))?;
+    if bytes.len() as u64 > settings.max_sample_bytes {
+        return Err(NethrError::max_file_bytes(
+            path.display().to_string(),
+            settings.max_sample_bytes,
+            Some(bytes.len() as u64),
+        ));
+    }
+    analysis.dynamic = Some(crate::sandbox::run(
+        &settings,
+        network,
+        &analysis.sample.file_name,
+        &bytes,
+        config.limits.max_evidence_bytes,
+    ));
+    if !params.no_store {
+        let mut conn = storage::open(home)?;
+        storage::save_analysis(&mut conn, &analysis)?;
+    }
+    let verdict = analysis.verdict.value;
+    let summary = ScanSummary {
+        count: 1,
+        verdict: Some(verdict),
+        coverage_complete: analysis.coverage.complete,
+        errors: 0,
+    };
+    let exit_code = if params.fail_on.triggers(verdict) {
+        3
+    } else {
+        0
+    };
+    Ok(ScanOutcome {
+        data: ScanResultData {
+            analyses: vec![ScanJsonItem::Analysis(Box::new(analysis))],
+            summary,
+        },
         exit_code,
     })
 }
